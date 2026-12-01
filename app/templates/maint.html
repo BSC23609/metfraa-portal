@@ -538,14 +538,14 @@
           <thead><tr class="text-left border-b border-metfraa-gray-200 bg-metfraa-gray-50">
             <th class="px-3 py-2 text-xs font-bold uppercase tracking-wider text-metfraa-gray-500">Month</th>
             <th class="px-3 py-2 text-right text-xs font-bold uppercase tracking-wider text-metfraa-gray-500">Days</th>
-            <template x-for="p in rMonthlyParams" :key="p.code"><th class="px-3 py-2 text-right text-xs font-bold uppercase tracking-wider text-metfraa-gray-500" x-text="p.label"></th></template>
+            <template x-for="p in rMonthlyCols" :key="p.code"><th class="px-3 py-2 text-right text-xs font-bold uppercase tracking-wider text-metfraa-gray-500" x-text="p.label"></th></template>
           </tr></thead>
           <tbody>
             <template x-for="m in rMonthly" :key="m.month">
               <tr class="border-b border-metfraa-gray-100">
                 <td class="px-3 py-2 mono font-semibold" x-text="m.month"></td>
                 <td class="px-3 py-2 text-right mono" x-text="m.days"></td>
-                <template x-for="p in rMonthlyParams" :key="p.code"><td class="px-3 py-2 text-right mono" x-text="fmtCell(p, m.values ? m.values[p.code] : null)"></td></template>
+                <template x-for="p in rMonthlyCols" :key="p.code"><td class="px-3 py-2 text-right mono" x-text="monthlyCell(p, m)"></td></template>
               </tr>
             </template>
           </tbody>
@@ -1792,6 +1792,26 @@ function maintApp() {
     get rAsset() { return this.assets.find(a => String(a.id) === String(this.rAssetId)); },
     get rParams() { const a = this.rAsset; if (!a) return []; const t = this.typeById(a.type_id); return (t && t.reading_params) || []; },
     get rMonthlyParams() { return (this.rParams || []).filter(p => p.cumulative || p.agg === 'sum' || p.agg === 'avg' || (p.derived && p.avg_of)); },
+    _dieselRate: 99.55,
+    isDieselParam(p) { return !!p && /diesel/i.test(p.label || p.code || ''); },
+    // Monthly columns = the usual params, with a computed Cost column inserted right after Diesel used.
+    get rMonthlyCols() {
+      const out = [];
+      for (const p of this.rMonthlyParams) {
+        out.push(p);
+        if (this.isDieselParam(p)) out.push({ code: '__diesel_cost', label: 'Cost (₹)', _cost: true, _src: p.code });
+      }
+      return out;
+    },
+    monthlyCell(p, m) {
+      const vals = (m && m.values) || {};
+      if (p._cost) {
+        const d = vals[p._src];
+        if (d === null || d === undefined || d === '') return '—';
+        return '₹' + (this._dieselRate * Number(d)).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      }
+      return this.fmtCell(p, (vals[p.code] !== undefined ? vals[p.code] : null));
+    },
     get rInputParams() { return (this.rParams || []).filter(p => !p.derived); },
     fmtCell(p, v) {
       if (v === null || v === undefined) return '—';
