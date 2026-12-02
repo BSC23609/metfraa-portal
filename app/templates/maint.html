@@ -33,12 +33,9 @@
       <button @click="tab='readings'; rAssetId=''; readings=[]; loadLatestReadings()"
               :class="tab==='readings' ? 'text-metfraa-blue border-metfraa-blue' : 'text-metfraa-gray-500 border-transparent hover:text-metfraa-ink'"
               class="px-4 py-2.5 text-sm font-semibold border-b-2">Readings</button>
-      <button @click="tab='pm'; loadPlans()"
+      <button @click="tab='pm'; loadPlans(); loadPmMachines()"
               :class="tab==='pm' ? 'text-metfraa-blue border-metfraa-blue' : 'text-metfraa-gray-500 border-transparent hover:text-metfraa-ink'"
               class="px-4 py-2.5 text-sm font-semibold border-b-2">PM Due</button>
-      <button @click="tab='pmcheck'; loadPmMachines()"
-              :class="tab==='pmcheck' ? 'text-metfraa-blue border-metfraa-blue' : 'text-metfraa-gray-500 border-transparent hover:text-metfraa-ink'"
-              class="px-4 py-2.5 text-sm font-semibold border-b-2">PM Checklist</button>
       <button @click="tab='eb'; loadEb()"
               :class="tab==='eb' ? 'text-metfraa-blue border-metfraa-blue' : 'text-metfraa-gray-500 border-transparent hover:text-metfraa-ink'"
               class="px-4 py-2.5 text-sm font-semibold border-b-2">EB / Power</button>
@@ -770,8 +767,9 @@
     </div>
   </div>
 
-  <!-- ===================== PM CHECKLIST ===================== -->
-  <div x-show="tab==='pmcheck'" x-cloak>
+  <!-- ===================== PM CHECKLIST (merged into PM Due) ===================== -->
+  <div x-show="tab==='pm'" x-cloak class="mt-8 pt-6 border-t border-metfraa-gray-200">
+    <h3 class="display text-lg font-bold text-metfraa-ink mb-4">Preventive maintenance checklist</h3>
     <div class="grid grid-cols-1 lg:grid-cols-5 gap-5">
       <!-- left: fill form -->
       <div class="lg:col-span-3 bg-white rounded-xl shadow-sm border border-metfraa-gray-200 p-4">
