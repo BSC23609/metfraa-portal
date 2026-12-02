@@ -313,7 +313,8 @@
                 <option value="yes">Yes</option>
               </select>
             </div>
-            <div><label class="lbl-f">Cost</label><input type="number" step="any" x-model.number="eForm.cost" class="inp" /></div>
+            <div><label class="lbl-f">Cost</label><input type="number" step="any" x-model.number="eForm.cost" class="inp" />
+              <p x-show="eForm.partsUsed==='yes'" class="text-[11px] text-metfraa-gray-400 mt-0.5">Auto-filled from parts × rate — editable</p></div>
           </div>
           <template x-if="eForm.partsUsed==='yes'">
             <div class="rounded-lg bg-metfraa-gray-50 border border-metfraa-gray-200 p-2 space-y-2">
@@ -322,7 +323,7 @@
                   <div class="flex gap-2 items-end">
                     <div class="flex-1">
                       <label class="lbl-f" x-show="idx===0">Part</label>
-                      <select x-model.number="row.part_id" class="inp">
+                      <select x-model.number="row.part_id" @change="recalcCost()" class="inp">
                         <option value="">Select part…</option>
                         <template x-for="s in spareOptions" :key="s.id">
                           <option :value="s.id" x-text="s.label"></option>
@@ -331,9 +332,9 @@
                     </div>
                     <div class="w-24">
                       <label class="lbl-f" x-show="idx===0">Qty</label>
-                      <input type="number" step="any" min="0" x-model.number="row.qty" class="inp" placeholder="Qty" />
+                      <input type="number" step="any" min="0" x-model.number="row.qty" @input="recalcCost()" class="inp" placeholder="Qty" />
                     </div>
-                    <button type="button" x-show="eForm.partRows.length>1" @click="eForm.partRows.splice(idx,1)" class="text-red-500 text-lg leading-none px-2 pb-2">&times;</button>
+                    <button type="button" x-show="eForm.partRows.length>1" @click="eForm.partRows.splice(idx,1); recalcCost()" class="text-red-500 text-lg leading-none px-2 pb-2">&times;</button>
                   </div>
                   <div x-show="row.part_id" class="text-[11px] text-metfraa-gray-500 mt-0.5 pl-0.5">
                     Available Qty - <span class="font-semibold" x-text="(spareOptions.find(x => x.id === +row.part_id) || {}).stock ?? 0"></span>
@@ -1564,18 +1565,32 @@ function maintApp() {
           if (!key || seen[key]) continue;          // one entry per part — no duplicates
           seen[key] = true;
           out.push({ id: s.id, name: s.part_name,
-            stock: s.current_stock ?? 0,
+            stock: s.current_stock ?? 0, price: s.unit_price ?? 0,
             label: (s.part_code ? s.part_code + ' ' : '') + s.part_name + ' (Available Qty - ' + (s.current_stock ?? 0) + ')' });
         }
         this.spareOptions = out;
       } catch (e) {}
     },
-    onPartsUsedChange() {
+    async onPartsUsedChange() {
       if (this.eForm.partsUsed === 'yes') {
-        this.loadSpareList();
+        await this.loadSpareList();
         if (!this.eForm.partRows || !this.eForm.partRows.length)
           this.eForm.partRows = [{ part_id: '', qty: null }];
+        this.recalcCost();
       }
+    },
+    // Cost = sum over selected parts of (unit price from Spare Parts × qty; blank qty counts as 1).
+    recalcCost() {
+      if (this.eForm.partsUsed !== 'yes') return;
+      let total = 0;
+      for (const r of (this.eForm.partRows || [])) {
+        if (!r.part_id) continue;
+        const s = this.spareOptions.find(x => x.id === +r.part_id);
+        if (!s) continue;
+        const q = (r.qty === '' || r.qty == null) ? 1 : (Number(r.qty) || 0);
+        total += (s.price || 0) * q;
+      }
+      this.eForm.cost = Math.round(total * 100) / 100;
     },
     _ocrAsset(mode) {
       return mode === 'reading' ? this.rAssetId : mode === 'event' ? this.eForm.asset_id : null;
