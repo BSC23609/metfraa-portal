@@ -1,0 +1,175 @@
+{% extends "base.html" %}
+{% block title %}Party Master — Metfraa Portal{% endblock %}
+
+{% block content %}
+<div class="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-8" x-data="partyAdmin()" x-init="init()" x-cloak>
+
+  <div class="mb-6 flex items-start justify-between gap-4">
+    <div>
+      <div class="lbl mb-2">Metfraa Portal</div>
+      <h1 class="display display-xl text-4xl text-metfraa-ink leading-none">Party Master</h1>
+      <p class="text-sm text-metfraa-gray-500 mt-2">Customer &amp; vendor onboarding submissions. Each submission is saved as a branded PDF in the app and on OneDrive.</p>
+    </div>
+    <a href="/" class="shrink-0 text-sm font-semibold text-metfraa-gray-500 hover:text-metfraa-blue">← Home</a>
+  </div>
+
+  <!-- public link + QR -->
+  <div class="bg-white rounded-xl ring-1 ring-metfraa-gray-200 p-4 mb-6 flex flex-col sm:flex-row items-start gap-4">
+    <img src="/party/qr.png" alt="Party Master QR" class="shrink-0 bg-white ring-1 ring-metfraa-gray-200 rounded-lg" style="width:132px;height:132px;">
+    <div class="flex-1 min-w-0">
+      <div class="text-sm font-semibold text-metfraa-ink mb-1">Share this registration form</div>
+      <p class="text-xs text-metfraa-gray-500 mb-2">Send the link or QR to a customer or vendor. They fill it and submit; it appears below for review.</p>
+      <a :href="publicLink" target="_blank" rel="noopener" class="block font-mono text-sm text-metfraa-blue hover:underline bg-metfraa-gray-50 rounded px-3 py-2 break-all" x-text="publicLink"></a>
+      <div class="flex flex-wrap gap-2 mt-3">
+        <button @click="copy(publicLink)" class="text-xs font-semibold px-3 py-1.5 rounded-lg ring-1 ring-metfraa-gray-200 text-metfraa-gray-700 hover:ring-metfraa-blue hover:text-metfraa-blue">Copy link</button>
+        <a href="/party/qr.png?download=1" class="text-xs font-semibold px-3 py-1.5 rounded-lg ring-1 ring-metfraa-gray-200 text-metfraa-gray-700 hover:ring-metfraa-blue hover:text-metfraa-blue">Download QR</a>
+        <a :href="'https://wa.me/?text='+encodeURIComponent('Please fill the Metfraa partner registration form: '+publicLink)" target="_blank" rel="noopener" class="text-xs font-semibold px-3 py-1.5 rounded-lg bg-green-600 text-white hover:bg-green-700">Share on WhatsApp</a>
+      </div>
+    </div>
+  </div>
+
+  <!-- toolbar -->
+  <div class="flex flex-wrap items-center gap-2 mb-4">
+    <template x-for="t in tabs" :key="t.id">
+      <button @click="tab=t.id; load()" :class="tab===t.id ? 'bg-metfraa-blue text-white' : 'bg-white text-metfraa-gray-600 ring-1 ring-metfraa-gray-200'"
+              class="text-xs font-semibold px-3 py-1.5 rounded-lg">
+        <span x-text="t.label"></span><span x-show="counts[t.id]!==undefined && t.id!=='all'" class="ml-1 opacity-70" x-text="'('+(counts[t.id]||0)+')'"></span>
+      </button>
+    </template>
+    <input x-model.debounce.300ms="q" @input="load()" placeholder="Search name / ref / GST…" class="ml-auto rounded-lg border-metfraa-gray-300 text-sm w-56">
+  </div>
+
+  <div class="bg-white rounded-xl ring-1 ring-metfraa-gray-200 overflow-hidden">
+    <div x-show="rows.length===0" class="text-sm text-metfraa-gray-400 text-center py-10">No submissions.</div>
+    <table x-show="rows.length" class="w-full text-sm">
+      <thead class="bg-metfraa-gray-50 text-[11px] uppercase tracking-wide text-metfraa-gray-500">
+        <tr>
+          <th class="text-left font-semibold px-4 py-2.5">Ref</th>
+          <th class="text-left font-semibold px-4 py-2.5">Party</th>
+          <th class="text-left font-semibold px-4 py-2.5">GSTIN</th>
+          <th class="text-left font-semibold px-4 py-2.5">Location</th>
+          <th class="text-left font-semibold px-4 py-2.5">Status</th>
+          <th class="text-right font-semibold px-4 py-2.5">Actions</th>
+        </tr>
+      </thead>
+      <tbody class="divide-y divide-metfraa-gray-100">
+        <template x-for="r in rows" :key="r.id">
+          <tr class="hover:bg-metfraa-gray-50">
+            <td class="px-4 py-2.5 font-mono text-xs text-metfraa-gray-600" x-text="r.ref"></td>
+            <td class="px-4 py-2.5">
+              <div class="font-medium text-metfraa-ink" x-text="r.party_name || '—'"></div>
+              <span class="text-[10px] uppercase font-semibold px-1.5 py-0.5 rounded"
+                    :class="r.party_type==='vendor' ? 'bg-purple-50 text-purple-700' : 'bg-sky-50 text-sky-700'"
+                    x-text="r.party_type || '—'"></span>
+            </td>
+            <td class="px-4 py-2.5 font-mono text-xs" x-text="r.gstin || '—'"></td>
+            <td class="px-4 py-2.5 text-metfraa-gray-600" x-text="[r.city,r.state].filter(Boolean).join(', ') || '—'"></td>
+            <td class="px-4 py-2.5"><span class="text-[11px] font-semibold px-2 py-0.5 rounded" :class="badge(r.status)" x-text="r.status_label"></span></td>
+            <td class="px-4 py-2.5 text-right whitespace-nowrap">
+              <a x-show="r.has_pdf" :href="'/party/api/pdf/'+r.id" target="_blank" rel="noopener" class="text-xs font-semibold text-metfraa-blue hover:underline">PDF</a>
+              <a x-show="r.has_pdf" :href="'/party/api/pdf/'+r.id+'?download=1'" class="text-xs font-semibold text-metfraa-gray-500 hover:underline ml-2">↓</a>
+              <a x-show="r.onedrive_url" :href="r.onedrive_url" target="_blank" rel="noopener" class="text-xs font-semibold text-metfraa-gray-500 hover:underline ml-2">OneDrive</a>
+              <button @click="open(r.id)" class="text-xs font-semibold text-metfraa-ink hover:underline ml-2">Details</button>
+            </td>
+          </tr>
+        </template>
+      </tbody>
+    </table>
+  </div>
+
+  <!-- detail modal -->
+  <div x-show="detail" x-cloak class="fixed inset-0 bg-black/40 z-40 flex items-start justify-center overflow-y-auto p-4" @click.self="detail=null">
+    <div class="bg-white rounded-xl max-w-2xl w-full my-6 shadow-xl" x-show="detail">
+      <template x-if="detail">
+        <div>
+          <div class="flex items-start justify-between gap-3 p-5 border-b border-metfraa-gray-100">
+            <div>
+              <div class="font-mono text-xs text-metfraa-gray-500" x-text="detail.ref"></div>
+              <h3 class="display text-lg font-bold text-metfraa-ink" x-text="detail.party_name || '—'"></h3>
+              <span class="text-[11px] font-semibold px-2 py-0.5 rounded" :class="badge(detail.status)" x-text="(meta.status_label||{})[detail.status]||detail.status"></span>
+            </div>
+            <button @click="detail=null" class="text-metfraa-gray-400 hover:text-metfraa-ink text-xl leading-none">&times;</button>
+          </div>
+          <div class="p-5 space-y-4 text-sm">
+            <div class="grid grid-cols-2 gap-x-4 gap-y-1">
+              <template x-for="f in summary(detail)" :key="f[0]">
+                <div class="flex justify-between gap-2 border-b border-metfraa-gray-50 py-1"><span class="text-metfraa-gray-400" x-text="f[0]"></span><span class="text-metfraa-ink font-medium text-right" x-text="f[1]"></span></div>
+              </template>
+            </div>
+
+            <div class="flex flex-wrap gap-2">
+              <a x-show="detail.has_pdf" :href="'/party/api/pdf/'+detail.id" target="_blank" rel="noopener" class="text-xs font-bold px-3 py-1.5 rounded-lg bg-metfraa-blue text-white">View PDF</a>
+              <a x-show="detail.has_pdf" :href="'/party/api/pdf/'+detail.id+'?download=1'" class="text-xs font-semibold px-3 py-1.5 rounded-lg ring-1 ring-metfraa-gray-200">Download PDF</a>
+              <a x-show="detail.onedrive_url" :href="detail.onedrive_url" target="_blank" rel="noopener" class="text-xs font-semibold px-3 py-1.5 rounded-lg ring-1 ring-metfraa-gray-200">Open in OneDrive</a>
+            </div>
+
+            <div x-show="detail.docs.length">
+              <div class="text-[11px] font-semibold uppercase tracking-wide text-metfraa-gray-400 mb-1">Documents</div>
+              <div class="space-y-1">
+                <template x-for="d in detail.docs" :key="d.id">
+                  <div class="flex items-center justify-between gap-2 bg-metfraa-gray-50 rounded px-3 py-1.5">
+                    <span class="text-xs truncate"><span class="font-semibold" x-text="docLabel(d.kind)"></span> — <span x-text="d.filename"></span></span>
+                    <span class="shrink-0"><a :href="'/party/api/doc/'+d.id" target="_blank" rel="noopener" class="text-xs text-metfraa-blue hover:underline">view</a>
+                    <a :href="'/party/api/doc/'+d.id+'?download=1'" class="text-xs text-metfraa-gray-500 hover:underline ml-2">download</a></span>
+                  </div>
+                </template>
+              </div>
+            </div>
+
+            <div class="border-t border-metfraa-gray-100 pt-3">
+              <div class="text-[11px] font-semibold uppercase tracking-wide text-metfraa-gray-400 mb-1">Review</div>
+              <textarea x-model="detail.remarks" rows="2" placeholder="Remarks (optional)" class="w-full rounded-lg border-metfraa-gray-300 text-sm mb-2"></textarea>
+              <div class="flex flex-wrap gap-2">
+                <template x-for="s in meta.statuses" :key="s">
+                  <button @click="setStatus(s)" :class="detail.status===s ? badge(s)+' ring-2 ring-offset-1' : 'bg-white ring-1 ring-metfraa-gray-200 text-metfraa-gray-600'"
+                          class="text-xs font-semibold px-3 py-1.5 rounded-lg" x-text="(meta.status_label||{})[s]||s"></button>
+                </template>
+                <button @click="del()" class="ml-auto text-xs font-semibold text-red-500 hover:underline">Delete</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </template>
+    </div>
+  </div>
+</div>
+
+<script>
+  function partyAdmin(){
+    return {
+      rows: [], counts: {}, meta: {statuses:[],status_label:{}}, publicLink: '',
+      tab: 'submitted', q: '', detail: null,
+      tabs: [{id:'submitted',label:'To review'},{id:'link_sent',label:'Links sent'},{id:'approved',label:'Approved'},{id:'rejected',label:'Rejected'},{id:'all',label:'All'}],
+      async init(){
+        try{ const r=await fetch('/party/api/meta'); if(r.ok){ const m=await r.json(); this.publicLink=m.public_link; this.meta=m; } }catch(e){}
+        await this.load();
+      },
+      badge(s){ return {submitted:'bg-amber-50 text-amber-700',link_sent:'bg-sky-50 text-sky-700',approved:'bg-emerald-50 text-emerald-700',rejected:'bg-red-50 text-red-600'}[s]||'bg-metfraa-gray-100 text-metfraa-gray-600'; },
+      docLabel(k){ return {gst_certificate:'GST Certificate',msme_certificate:'MSME Certificate',pan_card:'PAN Card',cancelled_cheque:'Cancelled Cheque'}[k]||k; },
+      copy(t){ navigator.clipboard.writeText(t).then(()=>{ if(window.toast)toast('Copied','success'); }); },
+      async load(){
+        try{ const r=await fetch('/party/api/list?tab='+this.tab+'&q='+encodeURIComponent(this.q)); if(r.ok){ const d=await r.json(); this.rows=d.rows||[]; this.counts=d.counts||{}; } }catch(e){}
+      },
+      async open(id){
+        try{ const r=await fetch('/party/api/form/'+id); if(r.ok){ const d=await r.json(); d.remarks=d.remarks||''; this.detail=d; } }catch(e){}
+      },
+      summary(d){
+        const data=d.data||{};
+        const out=[['Type', d.party_type||'—'],['GSTIN', d.gstin||'—'],['Email', d.email||'—'],['Contact', d.contact_number||'—'],
+                   ['City', d.city||'—'],['State', d.state||'—'],['Submitted', d.submitted_at? new Date(d.submitted_at).toLocaleString() : '—']];
+        if(data.gst_treatment) out.push(['GST treatment', data.gst_treatment]);
+        if(d.reviewed_by) out.push(['Reviewed by', d.reviewed_by]);
+        return out;
+      },
+      async setStatus(s){
+        try{ const r=await fetch('/party/api/'+this.detail.id+'/status',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({status:s,remarks:this.detail.remarks})});
+          if(r.ok){ this.detail.status=s; if(window.toast)toast('Updated','success'); await this.load(); } }catch(e){}
+      },
+      async del(){
+        if(!confirm('Delete this submission and its documents?'))return;
+        try{ await fetch('/party/api/'+this.detail.id+'/delete',{method:'POST'}); this.detail=null; await this.load(); }catch(e){}
+      },
+    };
+  }
+</script>
+{% endblock %}

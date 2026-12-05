@@ -36,6 +36,7 @@ from .routes import design_training as design_training_routes
 from .routes import crm as crm_routes
 from .routes import ledger as ledger_routes
 from .routes import code_books as code_books_routes
+from .routes import party as party_routes
 from .routes import gatepass_public as gatepass_public_routes
 from .routes import tgt26 as tgt26_routes
 from .routes import ehs as ehs_routes
@@ -188,6 +189,8 @@ app.include_router(design_training_routes.router)
 app.include_router(crm_routes.router)
 app.include_router(ledger_routes.router)
 app.include_router(code_books_routes.router)
+app.include_router(party_routes.router)
+app.include_router(party_routes.public_router)
 # Root-mounted: WhatsApp button URLs may only vary in the last path segment.
 app.include_router(gatepass_public_routes.router)
 app.include_router(tgt26_routes.router)   # Team Get Together 2026 passes (same rationale)

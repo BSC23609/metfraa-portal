@@ -1,0 +1,370 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Business Partner Registration — Metfraa</title>
+<style>
+  :root{--navy:#0A2B66;--blue:#01578C;--text:#1E1D1D;--light:#F4F6F8;--line:#d6dbe3;--req:#c0262d;--muted:#6b7280}
+  *{box-sizing:border-box}
+  body{margin:0;font-family:"Segoe UI",Arial,sans-serif;color:var(--text);background:var(--light);font-size:14px}
+  .brandbar{background:#fff;border-bottom:1px solid var(--line);padding:12px 24px;display:flex;align-items:center;gap:14px}
+  .brandbar img{height:40px}
+  .brandbar .g{margin-left:auto;height:30px;opacity:.9}
+  header{background:var(--navy);color:#fff;padding:14px 24px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px}
+  header h1{margin:0;font-size:18px;font-weight:600}
+  header .crumb{font-size:12px;opacity:.85}
+  .actions button{background:#fff;color:var(--navy);border:0;border-radius:6px;padding:7px 14px;font-weight:600;cursor:pointer;margin-left:6px}
+  .actions button.primary{background:#2bb673;color:#fff}
+  main{max-width:1000px;margin:20px auto;padding:0 16px 60px}
+  .card{background:#fff;border:1px solid var(--line);border-radius:10px;padding:18px 20px;margin-bottom:16px}
+  .card h2{margin:0 0 14px;font-size:15px;color:var(--navy);border-bottom:2px solid var(--light);padding-bottom:8px;display:flex;justify-content:space-between;align-items:center}
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:14px 18px}
+  .full{grid-column:1/-1}
+  label.f{display:block;font-size:12px;font-weight:600;color:#374151;margin-bottom:4px}
+  .r{color:var(--req)}
+  input[type=text],input[type=email],input[type=number],input[type=url],select,textarea{width:100%;padding:8px 10px;border:1px solid var(--line);border-radius:6px;font:inherit;background:#fff}
+  textarea{min-height:64px;resize:vertical}
+  input[type=file]{width:100%;padding:6px;border:1px dashed var(--line);border-radius:6px;background:#fafbfc;font:inherit}
+  .upName{color:#14633a;font-weight:600}
+  input:focus,select:focus,textarea:focus{outline:2px solid #bcd3f5;border-color:var(--blue)}
+  .row{display:flex;gap:18px;align-items:center;flex-wrap:wrap}
+  .chk{display:inline-flex;align-items:center;gap:6px;font-weight:500}
+  .hint{font-size:11px;color:var(--muted);margin-top:3px}
+  .hide{display:none!important}
+  .seg{display:inline-flex;border:1px solid var(--navy);border-radius:6px;overflow:hidden}
+  .seg label{padding:7px 18px;cursor:pointer;font-weight:600;color:var(--navy)}
+  .seg input{display:none}
+  .seg input:checked+span{background:var(--navy);color:#fff;display:inline-block;margin:-7px -18px;padding:7px 18px}
+  .sub{background:#f8fafc;border:1px dashed var(--line);border-radius:8px;padding:14px;margin-top:4px}
+  .block{border:1px solid var(--line);border-radius:8px;padding:14px;margin-bottom:12px;position:relative}
+  .block .rm{position:absolute;top:8px;right:10px;background:none;border:0;color:var(--req);cursor:pointer;font-size:12px}
+  .add{background:var(--blue);color:#fff;border:0;border-radius:6px;padding:5px 12px;font-size:12px;cursor:pointer}
+  .phone{display:flex;gap:6px}.phone select{width:110px}
+  .badge{font-size:11px;background:#e8eef9;color:var(--navy);border-radius:10px;padding:2px 8px;margin-left:6px;font-weight:600}
+  .err{border-color:var(--req)!important;background:#fff5f5}
+  #msg{margin-bottom:12px;padding:10px 14px;border-radius:6px;display:none}
+  table.mp{width:100%;border-collapse:collapse}
+  table.mp td{padding:4px 6px}
+  table.mp input{text-align:right}
+  .submitbar{position:sticky;bottom:0;background:#fff;border-top:1px solid var(--line);padding:12px 16px;display:flex;justify-content:flex-end;gap:10px;z-index:5}
+  .submitbar button{border:0;border-radius:8px;padding:11px 26px;font-weight:700;cursor:pointer;font-size:15px}
+  .submitbar .go{background:#2bb673;color:#fff}
+  .submitbar .chk2{background:#eef2f7;color:var(--navy)}
+  #done{max-width:640px;margin:60px auto;text-align:center;background:#fff;border:1px solid var(--line);border-radius:14px;padding:46px 30px}
+  #done .tick{width:66px;height:66px;border-radius:50%;background:#e7f6ee;color:#14633a;font-size:34px;display:flex;align-items:center;justify-content:center;margin:0 auto 18px}
+  @media(max-width:700px){.grid{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+
+<div class="brandbar">
+  <img src="/static/img/metfraa_logo.png" alt="Metfraa Steel Buildings">
+  <img src="/static/img/bsg_group_logo.png" alt="The Bharat Steel Group" class="g">
+</div>
+<header>
+  <div><div class="crumb">Metfraa Steel Buildings &rsaquo; Business Partner Registration</div><h1>New Partner — Customer / Vendor Form</h1></div>
+  <div class="actions"><button type="button" onclick="checkForm()">Check form</button></div>
+</header>
+
+<main id="formWrap">
+<div id="msg"></div>
+<form id="pm" autocomplete="off" onsubmit="return false">
+
+<!-- PARTY TYPE -->
+<div class="card">
+  <h2>Party Type</h2>
+  <div class="row">
+    <div><label class="f">Select party type <span class="r">*</span></label>
+      <div class="seg">
+        <label><input type="radio" name="party_type" value="customer" checked onchange="sync()"><span>Customer</span></label>
+        <label><input type="radio" name="party_type" value="vendor" onchange="sync()"><span>Vendor</span></label>
+      </div>
+    </div>
+    <label class="chk"><input type="checkbox" name="status" checked> Active <span class="r">*</span></label>
+    <label class="chk"><input type="checkbox" name="godown" id="godown" onchange="sync()"> Warehouse</label>
+  </div>
+  <div id="whMain" class="sub hide" style="margin-top:14px">
+    <div class="grid">
+      <div><label class="f">Warehouse Name <span class="r">*</span></label><input type="text" name="warehouse_name" data-req></div>
+      <div><label class="f">Warehouse Type <span class="r">*</span></label>
+        <select name="warehouse_type" data-req><option value="">Select</option><option>Self-Owned</option><option>JobWork-Inbound</option><option>JobWork-Outbound</option><option>Customer</option><option>Scrap</option><option>Offcut</option><option>Other</option></select></div>
+    </div>
+  </div>
+</div>
+
+<!-- BASIC DETAILS -->
+<div class="card">
+  <h2>Basic Details <span class="badge" id="ptBadge">Customer</span></h2>
+  <div class="grid">
+    <div id="typeCust"><label class="f">Type <span class="r">*</span></label>
+      <select name="type_customer"><option selected>Buyer</option></select></div>
+    <div id="typeVend" class="hide"><label class="f">Type <span class="r">*</span></label>
+      <div class="row" style="padding-top:6px">
+        <label class="chk"><input type="checkbox" name="vendor_type" value="SU" onchange="sync()"> Supplier</label>
+        <label class="chk"><input type="checkbox" name="vendor_type" value="TR" onchange="sync()"> Transporter</label>
+        <label class="chk"><input type="checkbox" name="vendor_type" value="CO" id="vtCO" onchange="sync()"> Contractor / Erector</label>
+      </div>
+      <div class="hint">Based on the selected vendor type, this vendor will appear in the relevant pages. More than one can be ticked.</div>
+    </div>
+    <div><label class="f">GST Treatment <span class="r">*</span></label>
+      <select name="gst_treatment" id="gstT" data-req onchange="sync()"><option value="">Select</option><option>Registered Business-regular</option><option>Registered Business-composition</option><option>Not Registered</option><option>Consumer</option><option>Overseas</option></select></div>
+    <div id="gstBox" class="hide"><label class="f">GST No <span class="r">*</span></label><input type="text" name="gstin" maxlength="15" placeholder="15-character GSTIN" style="text-transform:uppercase" data-req></div>
+    <div id="triBox" class="hide" style="align-self:end"><label class="chk"><input type="checkbox" name="Tri_Party"> Tri-party</label></div>
+    <div><label class="f">Name <span class="r">*</span></label><input type="text" name="partyname" data-req oninput="copyName()"></div>
+    <div><label class="f">Display name <span class="r">*</span></label><input type="text" name="display_name" data-req></div>
+  </div>
+</div>
+
+<!-- BILLING ADDRESS -->
+<div class="card">
+  <h2>Address &amp; Contact Information</h2>
+  <div class="grid">
+    <div><label class="f">Address line 1 <span class="r">*</span></label><textarea name="billing_street" data-req></textarea></div>
+    <div><label class="f">Address line 2</label><textarea name="billing_street_2"></textarea></div>
+    <div><label class="f">PAN No.</label><input type="text" name="pan_number" maxlength="10" style="text-transform:uppercase"></div>
+    <div><label class="f">Pincode</label><input type="text" name="billing_code" maxlength="6" inputmode="numeric"></div>
+    <div><label class="f">City <span class="r">*</span></label><input type="text" name="billing_city" data-req></div>
+    <div><label class="f">State <span class="r">*</span></label><select name="billing_state" class="stateSel" data-req></select></div>
+    <div><label class="f">Country <span class="r">*</span></label><select name="billing_country" id="billCountry" data-req></select></div>
+    <div><label class="f">Attention</label><input type="text" name="billing_address_attention"></div>
+    <div><label class="f">Currency</label><select name="currency_code"><option>AED</option><option>AUD</option><option>CAD</option><option>CNY</option><option>EUR</option><option>GBP</option><option selected>INR</option><option>JPY</option><option>SAR</option><option>USD</option><option>ZAR</option></select></div>
+    <div><label class="f">Email</label><input type="email" name="email"></div>
+    <div><label class="f">Website</label><input type="url" name="website" placeholder="https://"></div>
+    <div style="align-self:end"><label class="chk"><input type="checkbox" name="msme_registered" id="msme" onchange="sync()"> MSME Registered</label></div>
+    <div id="uanBox" class="hide"><label class="f">MSME Number (UAN)</label><input type="text" name="uan" placeholder="UDYAM-XX-00-0000000" style="text-transform:uppercase"></div>
+    <div class="full"><label class="f">Notes</label><textarea name="notes"></textarea></div>
+  </div>
+</div>
+
+<!-- CONTRACTOR DETAILS -->
+<div class="card hide" id="contrCard">
+  <h2 id="contrTitle">TDS Details</h2>
+  <div class="grid">
+    <div class="full coOnly"><label class="f">Contractor Remarks</label><textarea name="Remark"></textarea></div>
+    <div class="coOnly"><label class="f">Constitute of the firm</label><input type="text" name="Constitute" placeholder="Proprietor / Partnership / Pvt Ltd ..."></div>
+    <div class="coOnly"><label class="f">PF No.</label><input type="text" name="PFNo"></div>
+    <div class="coOnly"><label class="f">ESI No.</label><input type="text" name="ESINo"></div>
+    <div><label class="f">TDS Deduction (%) <span class="r">*</span></label><input type="number" name="TDS" step="0.01" min="0" max="100" data-req></div>
+    <div><label class="f">TDS Limit (INR)</label><input type="number" name="Limit" min="0"></div>
+  </div>
+  <div class="sub coOnly" style="margin-top:14px">
+    <label class="f" style="margin-bottom:8px">No. of Employee</label>
+    <table class="mp"><tr>
+      <td><label class="f">Permanent</label><input type="number" min="0" name="Employee" class="mpn" oninput="mpTotal()"></td>
+      <td><label class="f">Skilled</label><input type="number" min="0" name="Skilled" class="mpn" oninput="mpTotal()"></td>
+      <td><label class="f">Foreman</label><input type="number" min="0" name="Foreman" class="mpn" oninput="mpTotal()"></td>
+      <td><label class="f">Helpers</label><input type="number" min="0" name="Helper" class="mpn" oninput="mpTotal()"></td>
+      <td><label class="f">Un-skilled</label><input type="number" min="0" name="Unskilled" class="mpn" oninput="mpTotal()"></td>
+    </tr><tr>
+      <td><label class="f">Supervisors</label><input type="number" min="0" name="Supervisors" class="mpn" oninput="mpTotal()"></td>
+      <td><label class="f">Engineers</label><input type="number" min="0" name="Engineers" class="mpn" oninput="mpTotal()"></td>
+      <td><label class="f">Technician</label><input type="number" min="0" name="Technicians" class="mpn" oninput="mpTotal()"></td>
+      <td><label class="f">Total</label><input type="number" name="Total" id="mpTot" readonly style="background:#eef2f7;font-weight:700"></td>
+      <td></td>
+    </tr></table>
+  </div>
+</div>
+
+<!-- BANK DETAILS -->
+<div class="card">
+  <h2>Bank Details</h2>
+  <div id="bankBox" class="grid">
+    <div><label class="f">Account Holder Name <span class="r">*</span></label><input type="text" name="accountholdername" data-req></div>
+    <div><label class="f">Bank Name</label><input type="text" name="bankname"></div>
+    <div><label class="f">Account No. <span class="r">*</span></label><input type="text" name="accountno" id="acc1" inputmode="numeric" data-req></div>
+    <div><label class="f">Re-enter Account No. <span class="r">*</span></label><input type="text" name="redirectaccountno" id="acc2" inputmode="numeric" data-req></div>
+    <div><label class="f">IFSC Code <span class="r">*</span></label><input type="text" name="ifsccode" maxlength="11" style="text-transform:uppercase" data-req></div>
+  </div>
+</div>
+
+<!-- DOCUMENT UPLOADS -->
+<div class="card">
+  <h2>Document Uploads</h2>
+  <div class="hint" style="margin:-6px 0 12px">PDF, JPG or PNG, up to 4 MB each.</div>
+  <div class="grid">
+    <div id="upGst"><label class="f">GST Certificate <span class="r upGstReq hide">*</span></label><input type="file" data-kind="gst_certificate" accept=".pdf,.jpg,.jpeg,.png" class="up"><div class="hint upName"></div></div>
+    <div id="upMsme"><label class="f">MSME Certificate <span class="hint">(if applicable)</span> <span class="r upMsmeReq hide">*</span></label><input type="file" data-kind="msme_certificate" accept=".pdf,.jpg,.jpeg,.png" class="up"><div class="hint upName"></div></div>
+    <div><label class="f">PAN Card Copy</label><input type="file" data-kind="pan_card" accept=".pdf,.jpg,.jpeg,.png" class="up"><div class="hint upName"></div></div>
+    <div><label class="f">Cancelled Cheque</label><input type="file" data-kind="cancelled_cheque" accept=".pdf,.jpg,.jpeg,.png" class="up"><div class="hint upName"></div></div>
+  </div>
+</div>
+
+<!-- CONTACTS -->
+<div class="card">
+  <h2>Contacts <button type="button" class="add" onclick="addContact()">+ Add</button></h2>
+  <div id="contacts"></div>
+</div>
+
+<!-- ADDITIONAL ADDRESS -->
+<div class="card">
+  <h2>Additional Address <button type="button" class="add" onclick="addAddress()">+ Add</button></h2>
+  <div id="addresses"><div class="hint">Optional. Add delivery / site / warehouse addresses if you have more than one location.</div></div>
+</div>
+
+</form>
+</main>
+
+<div class="submitbar" id="submitbar">
+  <button type="button" class="chk2" onclick="checkForm()">Check form</button>
+  <button type="button" class="go" id="submitBtn" onclick="submitForm()">Submit registration</button>
+</div>
+
+<div id="done" class="hide">
+  <div class="tick">✓</div>
+  <h2 style="margin:0 0 8px;color:var(--navy)">Thank you — registration submitted</h2>
+  <p style="color:var(--muted);max-width:460px;margin:0 auto">Your details have been received by Metfraa Steel Buildings. Our team will verify and get in touch. Reference: <b id="doneRef"></b></p>
+</div>
+
+<datalist id="countries"></datalist>
+
+<template id="tplContact">
+  <div class="block contact">
+    <button type="button" class="rm" onclick="this.parentElement.remove()">Remove</button>
+    <div class="row" style="margin-bottom:10px">
+      <label class="chk"><input type="checkbox" name="isdefault" checked> Default</label>
+    </div>
+    <div class="grid">
+      <div><label class="f">Salutation <span class="r">*</span></label><select name="salutation" data-req><option value="">Select</option><option>Mr.</option><option>Mrs.</option><option>Ms.</option><option>Miss</option><option>Dr.</option></select></div>
+      <div><label class="f">First name <span class="r">*</span></label><input type="text" name="pname" data-req></div>
+      <div><label class="f">Last name</label><input type="text" name="plast"></div>
+      <div><label class="f">Email</label><input type="email" name="pmail"></div>
+      <div><label class="f">Contact No. <span class="r">*</span></label>
+        <div class="phone"><select name="pcontactcode" class="codeSel"></select>
+        <input type="text" name="pcontact" inputmode="numeric" data-req></div></div>
+      <div><label class="f">Designation</label><input type="text" name="pdesignation"></div>
+      <div><label class="f">Department</label><input type="text" name="pdepartment"></div>
+    </div>
+  </div>
+</template>
+
+<template id="tplAddress">
+  <div class="block address">
+    <button type="button" class="rm" onclick="this.parentElement.remove()">Remove</button>
+    <label class="chk" style="margin-bottom:10px"><input type="checkbox" class="copyBill" onchange="copyBilling(this)"> Same as main address</label>
+    <div class="grid" style="margin-top:10px">
+      <div><label class="f">Address Line 1 <span class="r">*</span></label><input type="text" name="additionaladdressline1" data-req></div>
+      <div><label class="f">Address Line 2</label><input type="text" name="additionaladdressline2"></div>
+      <div><label class="f">PIN Code</label><input type="text" name="additionalpincode" maxlength="6" inputmode="numeric"></div>
+      <div><label class="f">City <span class="r">*</span></label><input type="text" name="additionalcity" data-req></div>
+      <div><label class="f">State <span class="r">*</span></label><select name="additionalstate" class="stateSel" data-req></select></div>
+      <div><label class="f">Country <span class="r">*</span></label><input type="text" name="additionalcountry" list="countries" value="India" data-req></div>
+      <div><label class="f">Attention</label><input type="text" name="additionalattention"></div>
+      <div style="align-self:end"><label class="chk"><input type="checkbox" name="additionalwarehouse" onchange="this.closest('.block').querySelector('.awh').classList.toggle('hide',!this.checked)"> Warehouse</label></div>
+      <div class="awh full hide"><div class="grid">
+        <div><label class="f">Warehouse Name <span class="r">*</span></label><input type="text" name="additionalwarehousename" data-req></div>
+        <div><label class="f">Warehouse Type <span class="r">*</span></label><select name="additionalwarehousetype" data-req><option value="">Select</option><option>Self-Owned</option><option>JobWork-Inbound</option><option>JobWork-Outbound</option><option>Customer</option><option>Scrap</option><option>Other</option></select></div>
+      </div></div>
+    </div>
+  </div>
+</template>
+
+<script>
+const TOKEN0 = {{ (token or '')|tojson }};
+const STATES=["Andhra Pradesh (New)","Andaman & Nicobar","Andhra Pradesh","Arunachal Pradesh","Assam","Bihar","Chandigarh","Chhattisgarh","Daman & Diu","Delhi","Dadra & Nagar Haveli","Goa","Gujarat","Himachal Pradesh","Haryana","International","Jharkhand","Jammu & Kashmir","Karnataka","Kerala","Ladakh","Lakshadweep Islands","Meghalaya","Maharashtra","Mizoram","Manipur","Madhya Pradesh","Nagaland","Odisha","Punjab","Puducherry","Rajasthan","Sikkim","Tamil Nadu","Tripura","Telangana","Uttar Pradesh","Uttarakhand","West Bengal"];
+const COUNTRIES=["India","Afghanistan","Australia","Bahrain","Bangladesh","Bhutan","Canada","China","France","Germany","Hong Kong","Indonesia","Iran, Islamic Republic Of","Iraq","Italy","Japan","Kuwait","Malaysia","Maldives","Myanmar","Nepal","Netherlands","Oman","Pakistan","Philippines","Qatar","Russian Federation","Saudi Arabia","Singapore","South Africa","Spain","Sri Lanka","Sweden","Switzerland","Taiwan, Province of China","Thailand","United Arab Emirates","United Kingdom","United States","Viet Nam"];
+function fillStates(sel){sel.innerHTML='<option value="">Select</option>'+STATES.map(s=>`<option>${s}</option>`).join('')}
+document.getElementById('countries').innerHTML=COUNTRIES.map(c=>`<option value="${c}">`).join('');
+document.querySelectorAll('.stateSel').forEach(fillStates);
+const CODES=["+91","+1","+44","+61","+65","+971","+966","+974","+973","+968","+60","+62","+66","+84","+86","+81","+49","+33","+39","+34","+31","+41","+46","+7","+92","+880","+94","+977","+975","+95","+27","+234"];
+function fillCodes(s){s.innerHTML=CODES.map(c=>`<option${c==='+91'?' selected':''}>${c}</option>`).join('')}
+document.getElementById('billCountry').innerHTML=COUNTRIES.map(c=>`<option${c==='India'?' selected':''}>${c.replace(/&/g,'&amp;')}</option>`).join('');
+const $=s=>document.querySelector(s);
+function isVendor(){return $('input[name=party_type]:checked').value==='vendor'}
+function sync(){
+  const v=isVendor();
+  $('#ptBadge').textContent=v?'Vendor':'Customer';
+  $('#typeCust').classList.toggle('hide',v);
+  $('#typeVend').classList.toggle('hide',!v);
+  const g=$('#gstT').value;const reg=g.startsWith('Registered');
+  $('#gstBox').classList.toggle('hide',!reg);
+  const co=v&&$('#vtCO').checked;
+  const anyType=v&&!!document.querySelector('input[name=vendor_type]:checked');
+  $('#triBox').classList.toggle('hide',!co);
+  $('#uanBox').classList.toggle('hide',!$('#msme').checked);
+  $('.upGstReq').classList.toggle('hide',!reg);
+  $('.upMsmeReq').classList.toggle('hide',!$('#msme').checked);
+  $('#whMain').classList.toggle('hide',!$('#godown').checked);
+  $('#contrCard').classList.toggle('hide',!anyType);
+  document.querySelectorAll('.coOnly').forEach(e=>e.classList.toggle('hide',!co));
+  $('#contrTitle').textContent=co?'Contractor / Erector & TDS Details':'TDS Details';
+}
+function copyName(){const d=$('input[name=display_name]');if(!d.dataset.touched)d.value=$('input[name=partyname]').value}
+$('input[name=display_name]').addEventListener('input',e=>e.target.dataset.touched=1);
+function mpTotal(){let t=0;document.querySelectorAll('.mpn').forEach(i=>t+=+i.value||0);$('#mpTot').value=t||''}
+const FILES={};
+document.querySelectorAll('.up').forEach(i=>i.addEventListener('change',()=>{const f=i.files[0];const k=i.dataset.kind;i.parentElement.querySelector('.upName').textContent=f?('Attached: '+f.name+' ('+Math.round(f.size/1024)+' KB)'):'';if(f&&f.size>4*1024*1024){alert('File is larger than 4 MB: '+f.name);i.value='';delete FILES[k];return}FILES[k]=f||null}));
+function addContact(){const n=$('#tplContact').content.cloneNode(true);n.querySelectorAll('.codeSel').forEach(fillCodes);$('#contacts').appendChild(n)}
+function addAddress(){const h=$('#addresses .hint');if(h)h.remove();const n=$('#tplAddress').content.cloneNode(true);n.querySelectorAll('.stateSel').forEach(fillStates);$('#addresses').appendChild(n)}
+function copyBilling(cb){if(!cb.checked)return;const b=cb.closest('.block');const m=n=>$(`[name=${n}]`).value;
+  b.querySelector('[name=additionaladdressline1]').value=m('billing_street');b.querySelector('[name=additionaladdressline2]').value=m('billing_street_2');
+  b.querySelector('[name=additionalpincode]').value=m('billing_code');b.querySelector('[name=additionalcity]').value=m('billing_city');
+  b.querySelector('[name=additionalstate]').value=m('billing_state');b.querySelector('[name=additionalcountry]').value=m('billing_country');
+  b.querySelector('[name=additionalattention]').value=m('billing_address_attention')}
+function visible(el){return !el.closest('.hide')}
+function checkForm(){
+  const msg=$('#msg');const errs=[];
+  document.querySelectorAll('.err').forEach(e=>e.classList.remove('err'));
+  document.querySelectorAll('[data-req]').forEach(el=>{if(visible(el)&&!String(el.value).trim()){el.classList.add('err');errs.push((el.closest('div:has(> label.f)')||el.closest('div')).querySelector('label.f')?.innerText.replace(/\*/g,'').trim())}});
+  if($('#gstT').value.startsWith('Registered')&&!FILES['gst_certificate']){errs.push('GST Certificate upload')}
+  if($('#msme').checked&&!FILES['msme_certificate']){errs.push('MSME Certificate upload')}
+  if(isVendor()&&!document.querySelector('input[name=vendor_type]:checked'))errs.push('Vendor Type (tick at least one)');
+  if(!document.querySelector('.contact'))errs.push('At least one contact person');
+  const gst=$('[name=gstin]');if(visible(gst)&&gst.value&&!/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/i.test(gst.value)){gst.classList.add('err');errs.push('GST No format looks wrong')}
+  const pan=$('[name=pan_number]');if(pan.value&&!/^[A-Z]{5}[0-9]{4}[A-Z]$/i.test(pan.value)){pan.classList.add('err');errs.push('PAN format looks wrong')}
+  if(visible($('#acc1'))&&$('#acc1').value!==$('#acc2').value){$('#acc2').classList.add('err');errs.push('Account numbers do not match')}
+  const ifsc=$('[name=ifsccode]');if(visible(ifsc)&&ifsc.value&&!/^[A-Z]{4}0[A-Z0-9]{6}$/i.test(ifsc.value)){ifsc.classList.add('err');errs.push('IFSC format looks wrong')}
+  msg.style.display='block';
+  if(errs.length){msg.style.background='#fdecec';msg.style.color='#8a1c1c';msg.innerHTML='<b>Please complete:</b> '+[...new Set(errs)].join(', ')}
+  else{msg.style.background='#e7f6ee';msg.style.color='#14633a';msg.innerHTML='<b>All required fields are filled.</b> You can submit the registration.'}
+  window.scrollTo({top:0,behavior:'smooth'});
+  return errs.length===0;
+}
+// -------- submit flow --------
+let TOKEN = TOKEN0 || '';
+async function ensureToken(){
+  if(TOKEN) return TOKEN;
+  const r=await fetch('/party/public/start',{method:'POST'});
+  const d=await r.json(); TOKEN=d.token; return TOKEN;
+}
+function collect(){
+  const d={}; const v=n=>{const e=$(`[name="${n}"]`);return e?e.value:''};
+  d.party_type=$('input[name=party_type]:checked')?.value||'customer';
+  d.status=$('input[name=status]')?.checked||false;
+  d.godown=$('#godown')?.checked||false;
+  d.Tri_Party=$('input[name=Tri_Party]')?.checked||false;
+  d.msme_registered=$('#msme')?.checked||false;
+  ['warehouse_name','warehouse_type','type_customer','gst_treatment','gstin','partyname','display_name',
+   'billing_street','billing_street_2','pan_number','billing_code','billing_city','billing_state','billing_country',
+   'billing_address_attention','currency_code','email','website','uan','notes',
+   'Remark','Constitute','PFNo','ESINo','TDS','Limit','Employee','Skilled','Foreman','Helper','Unskilled',
+   'Supervisors','Engineers','Technicians','Total','accountholdername','bankname','accountno','ifsccode']
+   .forEach(n=>{const x=v(n);if(x)d[n]=x});
+  d.vendor_type=[...document.querySelectorAll('input[name=vendor_type]:checked')].map(c=>c.value);
+  const blockObj=b=>{const o={};b.querySelectorAll('[name]').forEach(e=>{o[e.name]=e.type==='checkbox'?e.checked:e.value});return o};
+  d.contacts=[...document.querySelectorAll('.contact')].map(blockObj);
+  d.addresses=[...document.querySelectorAll('.address')].map(blockObj);
+  return d;
+}
+async function submitForm(){
+  if(!checkForm())return;
+  const btn=$('#submitBtn');btn.disabled=true;const old=btn.textContent;btn.textContent='Submitting…';
+  try{
+    const t=await ensureToken();
+    for(const k of Object.keys(FILES)){const f=FILES[k];if(!f)continue;const fd=new FormData();fd.append('kind',k);fd.append('file',f);
+      const r=await fetch(`/party/public/${t}/upload`,{method:'POST',body:fd});if(!r.ok){const e=await r.json().catch(()=>({}));throw new Error(e.detail||('Upload failed: '+f.name))}}
+    const r=await fetch(`/party/public/${t}/submit`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({data:collect()})});
+    const d=await r.json();
+    if(!r.ok){throw new Error(d.detail||'Submit failed')}
+    $('#formWrap').style.display='none';$('#submitbar').style.display='none';document.querySelector('header .actions').style.display='none';
+    $('#doneRef').textContent=d.ref||'';$('#done').classList.remove('hide');
+    window.scrollTo({top:0,behavior:'smooth'});
+  }catch(e){
+    const msg=$('#msg');msg.style.display='block';msg.style.background='#fdecec';msg.style.color='#8a1c1c';msg.innerHTML='<b>Could not submit:</b> '+e.message;
+    window.scrollTo({top:0,behavior:'smooth'});btn.disabled=false;btn.textContent=old;
+  }
+}
+addContact();sync();
+</script>
+</body>
+</html>

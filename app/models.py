@@ -1698,3 +1698,51 @@ class CodeBook(Base):
     sort = Column(Integer, default=0)
     created_by = Column(String(120), nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow)
+
+
+class PartyMaster(Base):
+    """A business-partner (customer / vendor) onboarding submission, filled by
+    the party on a public link. On submit a Metfraa-branded PDF is produced and
+    stored in the DB and on OneDrive (folder 'Party Master Data')."""
+    __tablename__ = "party_master_forms"
+
+    id = Column(Integer, primary_key=True)
+    ref = Column(String(40), unique=True, index=True)       # PM-YYYY-####
+    token = Column(String(40), unique=True, index=True)     # public draft token
+    status = Column(String(20), nullable=False, default="link_sent")  # link_sent/submitted/approved/rejected
+
+    party_type = Column(String(20), nullable=True)          # customer / vendor
+    party_name = Column(String(200), nullable=True)
+    display_name = Column(String(200), nullable=True)
+    gstin = Column(String(20), nullable=True)
+    city = Column(String(120), nullable=True)
+    state = Column(String(120), nullable=True)
+    email = Column(String(160), nullable=True)
+    contact_number = Column(String(60), nullable=True)
+
+    data = Column(JSON, nullable=True)                      # full submitted payload
+
+    pdf_content = Column(LargeBinary, nullable=True)
+    pdf_filename = Column(String(300), nullable=True)
+    onedrive_url = Column(Text, nullable=True)
+    onedrive_path = Column(Text, nullable=True)
+
+    reviewed_by = Column(String(120), nullable=True)
+    remarks = Column(Text, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    submitted_at = Column(DateTime, nullable=True)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+
+class PartyMasterDoc(Base):
+    """A document uploaded against a party-master submission (GST/MSME/PAN/cheque)."""
+    __tablename__ = "party_master_docs"
+
+    id = Column(Integer, primary_key=True)
+    party_id = Column(Integer, ForeignKey("party_master_forms.id"), nullable=False, index=True)
+    kind = Column(String(40), nullable=True)               # gst_certificate / msme_certificate / pan_card / cancelled_cheque
+    filename = Column(String(300), nullable=False)
+    mime_type = Column(String(100), default="application/octet-stream")
+    size_bytes = Column(Integer, default=0)
+    content = Column(LargeBinary, nullable=False)
+    uploaded_at = Column(DateTime, default=datetime.utcnow)
