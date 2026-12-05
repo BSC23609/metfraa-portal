@@ -97,10 +97,17 @@
               </template>
             </div>
 
-            <div class="flex flex-wrap gap-2">
-              <a x-show="detail.has_pdf" :href="'/party/api/pdf/'+detail.id" target="_blank" rel="noopener" class="text-xs font-bold px-3 py-1.5 rounded-lg bg-metfraa-blue text-white">View PDF</a>
-              <a x-show="detail.has_pdf" :href="'/party/api/pdf/'+detail.id+'?download=1'" class="text-xs font-semibold px-3 py-1.5 rounded-lg ring-1 ring-metfraa-gray-200">Download PDF</a>
-              <a x-show="detail.onedrive_url" :href="detail.onedrive_url" target="_blank" rel="noopener" class="text-xs font-semibold px-3 py-1.5 rounded-lg ring-1 ring-metfraa-gray-200">Open in OneDrive</a>
+            <div>
+              <div class="text-[11px] font-semibold uppercase tracking-wide text-metfraa-gray-400 mb-1">Downloads</div>
+              <div class="flex flex-wrap gap-2">
+                <a x-show="detail.has_pdf" :href="'/party/api/pdf/'+detail.id" target="_blank" rel="noopener" class="text-xs font-bold px-3 py-1.5 rounded-lg bg-metfraa-blue text-white">View full form</a>
+                <a x-show="detail.has_pdf" :href="'/party/api/pdf/'+detail.id+'?download=1'" class="text-xs font-bold px-3 py-1.5 rounded-lg bg-metfraa-navy text-white" style="background:#0A2B66">Download Full form (ERP)</a>
+                <template x-for="b in dlButtons()" :key="b.kind">
+                  <a x-show="b.id" :href="b.id ? '/party/api/doc/'+b.id+'?download=1' : '#'" class="text-xs font-semibold px-3 py-1.5 rounded-lg ring-1 ring-metfraa-gray-200 text-metfraa-gray-700 hover:ring-metfraa-blue hover:text-metfraa-blue">Download <span x-text="b.label"></span></a>
+                </template>
+                <a x-show="detail.onedrive_url" :href="detail.onedrive_url" target="_blank" rel="noopener" class="text-xs font-semibold px-3 py-1.5 rounded-lg ring-1 ring-metfraa-gray-200 text-metfraa-gray-700">Open in OneDrive</a>
+              </div>
+              <p class="text-[11px] text-metfraa-gray-400 mt-1">Full form = party master sheet + GST + PAN + MSME + cancelled cheque, merged in order.</p>
             </div>
 
             <div x-show="detail.docs.length">
@@ -146,6 +153,9 @@
       },
       badge(s){ return {submitted:'bg-amber-50 text-amber-700',link_sent:'bg-sky-50 text-sky-700',approved:'bg-emerald-50 text-emerald-700',rejected:'bg-red-50 text-red-600'}[s]||'bg-metfraa-gray-100 text-metfraa-gray-600'; },
       docLabel(k){ return {gst_certificate:'GST Certificate',msme_certificate:'MSME Certificate',pan_card:'PAN Card',cancelled_cheque:'Cancelled Cheque'}[k]||k; },
+      docByKind(k){ return (this.detail && (this.detail.docs||[]).find(d=>d.kind===k)) || null; },
+      dlButtons(){ const m={gst_certificate:'GST',pan_card:'PAN',msme_certificate:'MSME',cancelled_cheque:'Cancelled cheque'};
+        return Object.keys(m).map(k=>{ const d=this.docByKind(k); return {kind:k,label:m[k],id:d?d.id:null}; }); },
       copy(t){ navigator.clipboard.writeText(t).then(()=>{ if(window.toast)toast('Copied','success'); }); },
       async load(){
         try{ const r=await fetch('/party/api/list?tab='+this.tab+'&q='+encodeURIComponent(this.q)); if(r.ok){ const d=await r.json(); this.rows=d.rows||[]; this.counts=d.counts||{}; } }catch(e){}

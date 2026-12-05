@@ -165,8 +165,16 @@ def public_submit(token: str, p_in: SubmitIn, db: Session = Depends(get_db)):
     pdf = None
     fname = None
     try:
-        from ..services.party_master_pdf import build_party_master_pdf
-        pdf = build_party_master_pdf(p.ref, d, doclist)
+        from ..services.party_master_pdf import build_party_full_pdf, build_party_master_pdf
+        form_pdf = build_party_master_pdf(p.ref, d, doclist)
+        # Combined "Full form" (form + attachments in order) — this is the ERP attachment.
+        try:
+            pdf = build_party_full_pdf(form_pdf, [
+                {"kind": x.kind, "filename": x.filename, "mime_type": x.mime_type,
+                 "content": x.content} for x in docs])
+        except Exception as e:
+            print(f"[party] PDF merge failed, using form only: {e}")
+            pdf = form_pdf
         safe = re.sub(r"[^A-Za-z0-9._-]+", "_", (p.party_name or "party")).strip("_")[:60] or "party"
         fname = f"{p.ref}_{safe}.pdf"
         p.pdf_content = pdf

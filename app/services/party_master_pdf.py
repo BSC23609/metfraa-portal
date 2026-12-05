@@ -225,3 +225,69 @@ def build_party_master_pdf(ref: str, data: dict, docs=None) -> bytes:
 
     doc.build(el, onFirstPage=_page, onLaterPages=_page)
     return buf.getvalue()
+
+
+# Attachment merge order for the combined ("Full form") PDF.
+_DOC_ORDER = ["gst_certificate", "pan_card", "msme_certificate", "cancelled_cheque"]
+
+
+def _img_to_pdf(content: bytes) -> bytes | None:
+    """Render an uploaded image as a single A4 PDF page (fit, centred)."""
+    try:
+        from PIL import Image as PILImage
+        from reportlab.pdfgen import canvas as rl_canvas
+        im = PILImage.open(io.BytesIO(content))
+        if im.mode not in ("RGB", "L"):
+            im = im.convert("RGB")
+        pw, ph = A4
+        margin = 12 * mm
+        maxw, maxh = pw - 2 * margin, ph - 2 * margin
+        iw, ih = im.size
+        r = min(maxw / iw, maxh / ih)
+        dw, dh = iw * r, ih * r
+        buf = io.BytesIO()
+        c = rl_canvas.Canvas(buf, pagesize=A4)
+        from reportlab.lib.utils import ImageReader
+        c.drawImage(ImageReader(im), (pw - dw) / 2, (ph - dh) / 2, dw, dh,
+                    preserveAspectRatio=True, mask="auto")
+        c.showPage()
+        c.save()
+        return buf.getvalue()
+    except Exception:
+        return None
+
+
+def build_party_full_pdf(form_pdf: bytes, docs) -> bytes:
+    """Combined PDF for ERP: the branded form followed by the attachments in
+    order (GST, PAN, MSME, cancelled cheque). PDFs are appended as-is; images
+    become one page each. `docs` items: {kind, filename, mime_type, content}."""
+    from pypdf import PdfReader, PdfWriter
+    writer = PdfWriter()
+
+    def _add(b):
+        if not b:
+            return
+        try:
+            for pg in PdfReader(io.BytesIO(b)).pages:
+                writer.add_page(pg)
+        except Exception:
+            pass
+
+    _add(form_pdf)
+    by_kind = {}
+    for d in docs or []:
+        by_kind.setdefault(d.get("kind"), d)
+    for kind in _DOC_ORDER:
+        d = by_kind.get(kind)
+        if not d or not d.get("content"):
+            continue
+        mime = (d.get("mime_type") or "").lower()
+        fn = (d.get("filename") or "").lower()
+        if "pdf" in mime or fn.endswith(".pdf"):
+            _add(d["content"])
+        else:
+            _add(_img_to_pdf(d["content"]))
+
+    out = io.BytesIO()
+    writer.write(out)
+    return out.getvalue()
