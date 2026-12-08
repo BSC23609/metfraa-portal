@@ -167,28 +167,7 @@ def public_submit(token: str, p_in: SubmitIn, db: Session = Depends(get_db)):
     p.status = "submitted"
     p.submitted_at = datetime.datetime.utcnow()
 
-    docs = db.query(PartyMasterDoc).filter(PartyMasterDoc.party_id == p.id).all()
-    doclist = [{"kind": x.kind, "filename": x.filename} for x in docs]
-
-    pdf = None
-    fname = None
-    try:
-        from ..services.party_master_pdf import build_party_full_pdf, build_party_master_pdf
-        form_pdf = build_party_master_pdf(p.ref, d, doclist)
-        # Combined "Full form" (form + attachments in order) — this is the ERP attachment.
-        try:
-            pdf = build_party_full_pdf(form_pdf, [
-                {"kind": x.kind, "filename": x.filename, "mime_type": x.mime_type,
-                 "content": x.content} for x in docs])
-        except Exception as e:
-            print(f"[party] PDF merge failed, using form only: {e}")
-            pdf = form_pdf
-        safe = re.sub(r"[^A-Za-z0-9._-]+", "_", (p.party_name or "party")).strip("_")[:60] or "party"
-        fname = f"{p.ref}_{safe}.pdf"
-        p.pdf_content = pdf
-        p.pdf_filename = fname
-    except Exception as e:
-        print(f"[party] PDF generation failed: {e}")
+    pdf, fname = _build_and_store_pdf(db, p)
     db.commit()
 
     # OneDrive upload is best-effort and MUST NOT stall the HTTP response:
@@ -202,6 +181,35 @@ def public_submit(token: str, p_in: SubmitIn, db: Session = Depends(get_db)):
         onedrive_ok = _try_onedrive_upload(db, p, pdf, fname, cap_seconds=6.0)
 
     return {"ok": True, "ref": p.ref, "onedrive": onedrive_ok}
+
+
+def _build_and_store_pdf(db: Session, p):
+    """(Re)build the combined 'Full form' PDF from p.data + stored docs and
+    store it on p.pdf_content / p.pdf_filename. Returns (pdf_bytes, filename)
+    or (None, None) on failure. Does not commit. party_type is read from
+    p.data, so callers that change the type must update p.data first."""
+    d = p.data or {}
+    docs = db.query(PartyMasterDoc).filter(PartyMasterDoc.party_id == p.id).all()
+    doclist = [{"kind": x.kind, "filename": x.filename} for x in docs]
+    try:
+        from ..services.party_master_pdf import build_party_full_pdf, build_party_master_pdf
+        form_pdf = build_party_master_pdf(p.ref, d, doclist)
+        # Combined "Full form" (form + attachments in order) — the ERP attachment.
+        try:
+            pdf = build_party_full_pdf(form_pdf, [
+                {"kind": x.kind, "filename": x.filename, "mime_type": x.mime_type,
+                 "content": x.content} for x in docs])
+        except Exception as e:
+            print(f"[party] PDF merge failed, using form only: {e}")
+            pdf = form_pdf
+        safe = re.sub(r"[^A-Za-z0-9._-]+", "_", (p.party_name or "party")).strip("_")[:60] or "party"
+        fname = f"{p.ref}_{safe}.pdf"
+        p.pdf_content = pdf
+        p.pdf_filename = fname
+        return pdf, fname
+    except Exception as e:
+        print(f"[party] PDF generation failed: {e}")
+        return None, None
 
 
 def _try_onedrive_upload(db: Session, p, pdf: bytes, fname: str, cap_seconds: float = 6.0) -> bool:
@@ -334,6 +342,43 @@ def admin_status(pid: int, payload: dict, user: Employee = Depends(get_current_u
         p.remarks = payload.get("remarks")
     db.commit()
     return {"ok": True}
+
+
+@router.post("/api/{pid}/party-type")
+def admin_set_party_type(pid: int, payload: dict, user: Employee = Depends(get_current_user),
+                         db: Session = Depends(get_db)):
+    """Correct a submission's party type (customer <-> vendor), regenerate the
+    stored PDF so the sheet reads correctly, and re-sync it to OneDrive.
+    For parties that filled the wrong type on the public form."""
+    p = db.query(PartyMaster).filter(PartyMaster.id == pid).first()
+    if not p:
+        raise HTTPException(404, "Not found")
+    pt = ((payload or {}).get("party_type") or "").strip().lower()
+    if pt not in ("customer", "vendor"):
+        raise HTTPException(400, "party_type must be 'customer' or 'vendor'")
+    d = dict(p.data or {})
+    d["party_type"] = pt
+    if pt == "customer":
+        d.pop("vendor_type", None)   # vendor-only field no longer applies
+    p.data = d
+    p.party_type = pt
+    # Rebuild the combined PDF from the corrected data + stored attachments.
+    pdf, fname = _build_and_store_pdf(db, p)
+    db.commit()
+    # Re-upload to OneDrive (overwrites the same path). Blocking is fine here —
+    # an admin is waiting and this isn't on the vendor's submit path.
+    onedrive_ok = False
+    if pdf and fname:
+        try:
+            from ..services import onedrive
+            info = onedrive.upload_to_path(pdf, f"{ONEDRIVE_FOLDER}/{fname}", "application/pdf")
+            p.onedrive_path = f"{ONEDRIVE_FOLDER}/{fname}"
+            p.onedrive_url = (info or {}).get("webUrl")
+            db.commit()
+            onedrive_ok = True
+        except Exception as e:
+            print(f"[party] OneDrive re-upload after type change failed: {e}")
+    return {"ok": True, "party_type": pt, "pdf": bool(pdf), "onedrive": onedrive_ok}
 
 
 @router.post("/api/{pid}/delete")

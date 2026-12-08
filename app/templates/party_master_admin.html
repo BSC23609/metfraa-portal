@@ -97,6 +97,16 @@
               </template>
             </div>
 
+            <div class="flex items-center justify-between gap-2 bg-metfraa-gray-50 rounded-lg px-3 py-2">
+              <div class="text-xs text-metfraa-gray-500">
+                Registered as <span class="font-bold text-metfraa-ink" x-text="(detail.party_type||'—')"></span>.
+                <span class="text-metfraa-gray-400">Filled the wrong type?</span>
+              </div>
+              <button @click="changeType()" :disabled="typing"
+                      class="shrink-0 text-xs font-semibold px-3 py-1.5 rounded-lg ring-1 ring-metfraa-blue text-metfraa-blue hover:bg-metfraa-blue hover:text-white disabled:opacity-50"
+                      x-text="typing ? 'Updating…' : ('Change to '+( (detail.party_type||'').toLowerCase()==='vendor' ? 'Customer' : 'Vendor'))"></button>
+            </div>
+
             <div>
               <div class="text-[11px] font-semibold uppercase tracking-wide text-metfraa-gray-400 mb-1">Downloads</div>
               <div class="flex flex-wrap gap-2">
@@ -146,7 +156,7 @@
   function partyAdmin(){
     return {
       rows: [], counts: {}, meta: {statuses:[],status_label:{}}, publicLink: '',
-      tab: 'submitted', q: '', detail: null, syncing: false,
+      tab: 'submitted', q: '', detail: null, syncing: false, typing: false,
       tabs: [{id:'submitted',label:'To review'},{id:'link_sent',label:'Links sent'},{id:'approved',label:'Approved'},{id:'rejected',label:'Rejected'},{id:'all',label:'All'}],
       async init(){
         try{ const r=await fetch('/party/api/meta'); if(r.ok){ const m=await r.json(); this.publicLink=m.public_link; this.meta=m; } }catch(e){}
@@ -175,6 +185,23 @@
       async setStatus(s){
         try{ const r=await fetch('/party/api/'+this.detail.id+'/status',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({status:s,remarks:this.detail.remarks})});
           if(r.ok){ this.detail.status=s; if(window.toast)toast('Updated','success'); await this.load(); } }catch(e){}
+      },
+      async changeType(){
+        if(this.typing || !this.detail) return;
+        const next = (this.detail.party_type||'').toLowerCase()==='vendor' ? 'customer' : 'vendor';
+        if(!confirm('Change this party from '+(this.detail.party_type||'—')+' to '+next+'? The PDF will be regenerated and re-synced to OneDrive.')) return;
+        this.typing = true;
+        try{
+          const r = await fetch('/party/api/'+this.detail.id+'/party-type',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({party_type:next})});
+          const d = await r.json().catch(()=>({}));
+          if(r.ok){
+            this.detail.party_type = d.party_type || next;
+            if(this.detail.data) this.detail.data.party_type = this.detail.party_type;
+            if(window.toast)toast('Changed to '+this.detail.party_type+(d.onedrive?' and re-synced':''),'success');
+            await this.open(this.detail.id); await this.load();
+          } else { if(window.toast)toast(d.detail||'Could not change type','error'); }
+        }catch(e){ if(window.toast)toast('Could not change type','error'); }
+        finally{ this.typing = false; }
       },
       async syncOneDrive(){
         if(this.syncing || !this.detail) return;
