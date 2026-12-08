@@ -354,13 +354,17 @@ async function submitForm(){
     for(const k of Object.keys(FILES)){const f=FILES[k];if(!f)continue;const fd=new FormData();fd.append('kind',k);fd.append('file',f);
       const r=await fetch(`/party/public/${t}/upload`,{method:'POST',body:fd});if(!r.ok){const e=await r.json().catch(()=>({}));throw new Error(e.detail||('Upload failed: '+f.name))}}
     const r=await fetch(`/party/public/${t}/submit`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({data:collect()})});
-    const d=await r.json();
-    if(!r.ok){throw new Error(d.detail||'Submit failed')}
+    const d=await r.json().catch(()=>({}));
+    if(!r.ok){throw new Error(d.detail||('Submit failed ('+r.status+')'))}
     $('#formWrap').style.display='none';$('#submitbar').style.display='none';document.querySelector('header .actions').style.display='none';
     $('#doneRef').textContent=d.ref||'';$('#done').classList.remove('hide');
     window.scrollTo({top:0,behavior:'smooth'});
   }catch(e){
-    const msg=$('#msg');msg.style.display='block';msg.style.background='#fdecec';msg.style.color='#8a1c1c';msg.innerHTML='<b>Could not submit:</b> '+e.message;
+    const net=(e&&e.name==='TypeError')||/failed to fetch|networkerror|load failed/i.test(e&&e.message||'');
+    const msg=$('#msg');msg.style.display='block';msg.style.background='#fdecec';msg.style.color='#8a1c1c';
+    msg.innerHTML = net
+      ? '<b>Network issue while submitting.</b> Your registration may still have gone through — please wait a moment and tap Submit once more. If each attachment is large, try files under 4&nbsp;MB.'
+      : '<b>Could not submit:</b> '+e.message;
     window.scrollTo({top:0,behavior:'smooth'});btn.disabled=false;btn.textContent=old;
   }
 }

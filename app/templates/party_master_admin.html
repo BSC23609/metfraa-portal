@@ -106,6 +106,7 @@
                   <a x-show="b.id" :href="b.id ? '/party/api/doc/'+b.id+'?download=1' : '#'" class="text-xs font-semibold px-3 py-1.5 rounded-lg ring-1 ring-metfraa-gray-200 text-metfraa-gray-700 hover:ring-metfraa-blue hover:text-metfraa-blue">Download <span x-text="b.label"></span></a>
                 </template>
                 <a x-show="detail.onedrive_url" :href="detail.onedrive_url" target="_blank" rel="noopener" class="text-xs font-semibold px-3 py-1.5 rounded-lg ring-1 ring-metfraa-gray-200 text-metfraa-gray-700">Open in OneDrive</a>
+                <button x-show="detail.has_pdf && !detail.onedrive_url" @click="syncOneDrive()" :disabled="syncing" class="text-xs font-semibold px-3 py-1.5 rounded-lg ring-1 ring-amber-300 text-amber-700 bg-amber-50 hover:bg-amber-100 disabled:opacity-50" x-text="syncing ? 'Syncing…' : 'Sync to OneDrive'"></button>
               </div>
               <p class="text-[11px] text-metfraa-gray-400 mt-1">Full form = party master sheet + GST + PAN + MSME + cancelled cheque, merged in order.</p>
             </div>
@@ -145,7 +146,7 @@
   function partyAdmin(){
     return {
       rows: [], counts: {}, meta: {statuses:[],status_label:{}}, publicLink: '',
-      tab: 'submitted', q: '', detail: null,
+      tab: 'submitted', q: '', detail: null, syncing: false,
       tabs: [{id:'submitted',label:'To review'},{id:'link_sent',label:'Links sent'},{id:'approved',label:'Approved'},{id:'rejected',label:'Rejected'},{id:'all',label:'All'}],
       async init(){
         try{ const r=await fetch('/party/api/meta'); if(r.ok){ const m=await r.json(); this.publicLink=m.public_link; this.meta=m; } }catch(e){}
@@ -174,6 +175,17 @@
       async setStatus(s){
         try{ const r=await fetch('/party/api/'+this.detail.id+'/status',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({status:s,remarks:this.detail.remarks})});
           if(r.ok){ this.detail.status=s; if(window.toast)toast('Updated','success'); await this.load(); } }catch(e){}
+      },
+      async syncOneDrive(){
+        if(this.syncing || !this.detail) return;
+        this.syncing = true;
+        try{
+          const r = await fetch('/party/api/'+this.detail.id+'/sync-onedrive',{method:'POST'});
+          const d = await r.json().catch(()=>({}));
+          if(r.ok){ this.detail.onedrive_url = d.onedrive_url || this.detail.onedrive_url; if(window.toast)toast('Synced to OneDrive','success'); await this.load(); }
+          else { if(window.toast)toast(d.detail||'OneDrive sync failed','error'); }
+        }catch(e){ if(window.toast)toast('OneDrive sync failed','error'); }
+        finally{ this.syncing = false; }
       },
       async del(){
         if(!confirm('Delete this submission and its documents?'))return;

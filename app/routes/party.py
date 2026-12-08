@@ -141,6 +141,14 @@ class SubmitIn(BaseModel):
 @router.post("/public/{token}/submit")
 def public_submit(token: str, p_in: SubmitIn, db: Session = Depends(get_db)):
     p = _by_token(db, token)
+    # Idempotent retry: if a previous attempt already committed the submission
+    # (e.g. the response was lost to a network hiccup), just acknowledge it so
+    # the vendor sees success instead of an error on a second tap. Only forms an
+    # admin has already actioned (approved/rejected) are refused.
+    if p.status in ("approved", "rejected"):
+        raise HTTPException(400, "This registration has already been processed.")
+    if p.status == "submitted":
+        return {"ok": True, "ref": p.ref, "onedrive": bool(p.onedrive_url), "already": True}
     if p.status not in ("link_sent",):
         raise HTTPException(400, "This form has already been submitted.")
     d = p_in.data or {}
@@ -183,19 +191,47 @@ def public_submit(token: str, p_in: SubmitIn, db: Session = Depends(get_db)):
         print(f"[party] PDF generation failed: {e}")
     db.commit()
 
+    # OneDrive upload is best-effort and MUST NOT stall the HTTP response:
+    # the submission + PDF are already committed above, so even if Microsoft
+    # Graph is slow we return promptly (Vercel kills the function near ~10s,
+    # which the browser would otherwise see as "Failed to fetch"). We run the
+    # upload with a hard time cap; anything that doesn't land in time is picked
+    # up later by the admin "Sync to OneDrive" action.
     onedrive_ok = False
     if pdf is not None and fname:
-        try:
-            from ..services import onedrive
-            info = onedrive.upload_to_path(pdf, f"{ONEDRIVE_FOLDER}/{fname}", "application/pdf")
-            p.onedrive_path = f"{ONEDRIVE_FOLDER}/{fname}"
-            p.onedrive_url = (info or {}).get("webUrl")
-            db.commit()
-            onedrive_ok = True
-        except Exception as e:
-            print(f"[party] OneDrive upload failed: {e}")
+        onedrive_ok = _try_onedrive_upload(db, p, pdf, fname, cap_seconds=6.0)
 
     return {"ok": True, "ref": p.ref, "onedrive": onedrive_ok}
+
+
+def _try_onedrive_upload(db: Session, p, pdf: bytes, fname: str, cap_seconds: float = 6.0) -> bool:
+    """Upload the PDF to OneDrive without ever blocking the caller past the cap.
+
+    The Graph call runs in a worker thread; if it doesn't finish within
+    cap_seconds we give up and leave onedrive_url empty (the orphaned thread
+    may still finish the PUT, but we don't touch the DB from it). Returns True
+    only when the URL was recorded. Never raises.
+    """
+    import concurrent.futures
+
+    def _do():
+        from ..services import onedrive
+        return onedrive.upload_to_path(
+            pdf, f"{ONEDRIVE_FOLDER}/{fname}", "application/pdf", timeout=max(cap_seconds, 2.0))
+
+    try:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=1) as ex:
+            info = ex.submit(_do).result(timeout=cap_seconds)
+        p.onedrive_path = f"{ONEDRIVE_FOLDER}/{fname}"
+        p.onedrive_url = (info or {}).get("webUrl")
+        db.commit()
+        return True
+    except concurrent.futures.TimeoutError:
+        print(f"[party] OneDrive upload exceeded {cap_seconds}s cap for {fname} — deferred to admin sync")
+        return False
+    except Exception as e:
+        print(f"[party] OneDrive upload failed: {e}")
+        return False
 
 
 # ============================= ADMIN =============================
@@ -306,6 +342,29 @@ def admin_delete(pid: int, user: Employee = Depends(get_current_user), db: Sessi
     db.query(PartyMaster).filter(PartyMaster.id == pid).delete()
     db.commit()
     return {"ok": True}
+
+
+@router.post("/api/{pid}/sync-onedrive")
+def admin_sync_onedrive(pid: int, user: Employee = Depends(get_current_user),
+                        db: Session = Depends(get_db)):
+    """Retry the OneDrive upload for a submitted form whose PDF didn't land
+    (e.g. a slow upload that was deferred during submit). Blocking is fine here
+    — an admin is waiting and this route isn't on the vendor's submit path."""
+    p = db.query(PartyMaster).filter(PartyMaster.id == pid).first()
+    if not p:
+        raise HTTPException(404, "Not found")
+    if not p.pdf_content or not p.pdf_filename:
+        raise HTTPException(400, "No PDF to sync. Form may not be submitted yet.")
+    try:
+        from ..services import onedrive
+        info = onedrive.upload_to_path(
+            p.pdf_content, f"{ONEDRIVE_FOLDER}/{p.pdf_filename}", "application/pdf")
+        p.onedrive_path = f"{ONEDRIVE_FOLDER}/{p.pdf_filename}"
+        p.onedrive_url = (info or {}).get("webUrl")
+        db.commit()
+        return {"ok": True, "onedrive_url": p.onedrive_url}
+    except Exception as e:
+        raise HTTPException(502, f"OneDrive upload failed: {e}")
 
 
 @router.get("/qr.png")

@@ -116,13 +116,14 @@ def _item_by_path_url(path: str) -> str:
     return f"{_user_drive_root()}/root:/{path}"
 
 
-def upload_to_path(content: bytes, full_path: str, content_type: str = "application/octet-stream") -> dict:
+def upload_to_path(content: bytes, full_path: str, content_type: str = "application/octet-stream",
+                   timeout: float = 60.0) -> dict:
     """Upload bytes to an exact OneDrive path (folders auto-created). ≤4 MB."""
     folder, _, _name = full_path.rpartition("/")
     if folder:
         ensure_folder(folder)
     url = f"{_item_by_path_url(full_path)}:/content"
-    with httpx.Client(timeout=60.0) as client:
+    with httpx.Client(timeout=timeout) as client:
         r = client.put(url, headers={**_headers(), "Content-Type": content_type}, content=content)
         r.raise_for_status()
         return r.json()
