@@ -9,6 +9,15 @@ settings = get_settings()
 
 HR_EMAIL = os.getenv("HR_EMAIL", "admin@metfraa.com")
 
+# Addresses the portal must never email (removed on request). Extend via the
+# EMAIL_SUPPRESS_LIST env var (comma-separated) without a code change.
+_SUPPRESS = {a.strip().lower() for a in os.getenv(
+    "EMAIL_SUPPRESS_LIST", "subashreelavanya7@gmail.com").split(",") if a.strip()}
+
+
+def _not_suppressed(addr: str) -> bool:
+    return bool(addr) and addr.strip().lower() not in _SUPPRESS
+
 
 async def send_email_async(
     to: str,
@@ -23,11 +32,17 @@ async def send_email_async(
         print(f"[email] SMTP not configured — skipping email to {to}")
         return False
 
+    to_list = [t for t in (x.strip() for x in str(to).split(",")) if _not_suppressed(t)]
+    cc_list = [c for c in (cc or []) if _not_suppressed(c)]
+    if not to_list and not cc_list:
+        print(f"[email] All recipients suppressed — skipping email to {to}")
+        return False
+
     msg = EmailMessage()
     msg["From"] = f"{settings.smtp_from_name} <{settings.smtp_from}>"
-    msg["To"] = to
-    if cc:
-        msg["Cc"] = ", ".join(cc)
+    msg["To"] = ", ".join(to_list) if to_list else cc_list[0]
+    if cc_list:
+        msg["Cc"] = ", ".join(cc_list)
     msg["Subject"] = subject
     if text_body:
         msg.set_content(text_body)
@@ -49,7 +64,7 @@ async def send_email_async(
 
     # `to` may be a comma-separated list of addresses; every one must be in the
     # SMTP envelope recipients (the header alone does not deliver).
-    recipients = [t.strip() for t in str(to).split(",") if t.strip()] + (cc or [])
+    recipients = to_list + cc_list
 
     try:
         await aiosmtplib.send(
