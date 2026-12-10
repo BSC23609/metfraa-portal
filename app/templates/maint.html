@@ -580,6 +580,11 @@
               <input type="number" step="any" x-model.number="rForm.values[p.code]" class="inp" />
             </div>
           </template>
+          <div x-show="hasDiesel">
+            <label class="lbl-f">Diesel rate <span class="text-metfraa-gray-400 normal-case">(₹/litre)</span></label>
+            <input type="number" step="any" x-model.number="rForm.values.diesel_rate" class="inp" placeholder="e.g. 94.50" />
+            <p class="text-[11px] text-metfraa-gray-500 mt-1">Enter the day's diesel rate. Cost = diesel used × this rate.</p>
+          </div>
           <div><label class="lbl-f">Remarks</label><input type="text" x-model="rForm.remarks" class="inp" /></div>
           <button @click="saveReading()" :disabled="rSaving" class="w-full bg-metfraa-blue hover:bg-metfraa-blue-dark text-white font-semibold px-4 py-2.5 rounded-lg disabled:opacity-50">
             <span x-show="!rSaving" x-text="rForm.id ? 'Update reading' : 'Save reading'"></span><span x-show="rSaving">Saving…</span>
@@ -1187,7 +1192,7 @@
     <div class="flex items-start justify-between flex-wrap gap-3 mb-5">
       <div>
         <div class="lbl mb-1">Breakdown Maintenance Review</div>
-        <h2 class="display text-2xl text-metfraa-ink leading-tight">Equipment &amp; machinery — July to October 2026</h2>
+        <h2 class="display text-2xl text-metfraa-ink leading-tight">Equipment &amp; machinery</h2>
         <p class="text-xs text-metfraa-gray-500 mt-1">Metfraa Steel Buildings Pvt. Ltd. · Prepared by Ajoy Kumar Khatua · Source: Smaac Maintenance Resolution &amp; Maintenance Reports</p>
       </div>
       <button onclick="window.print()" class="text-xs font-semibold px-3 py-1.5 rounded-lg ring-1 ring-metfraa-gray-300 text-metfraa-ink hover:bg-metfraa-gray-50 no-print">Print / PDF</button>
@@ -1897,8 +1902,27 @@ function maintApp() {
     get rAsset() { return this.assets.find(a => String(a.id) === String(this.rAssetId)); },
     get rParams() { const a = this.rAsset; if (!a) return []; const t = this.typeById(a.type_id); return (t && t.reading_params) || []; },
     get rMonthlyParams() { return (this.rParams || []).filter(p => p.cumulative || p.agg === 'sum' || p.agg === 'avg' || (p.derived && p.avg_of)); },
-    _dieselRate: 99.55,
+    _dieselRate: 99.55,   // fallback rate for readings saved before per-reading rate
     isDieselParam(p) { return !!p && /diesel/i.test(p.label || p.code || ''); },
+    get dieselParam() { return (this.rInputParams || []).find(p => this.isDieselParam(p)) || null; },
+    get hasDiesel() { return !!this.dieselParam; },
+    // Most recent diesel rate the user entered for this machine, for pre-filling a new reading.
+    lastDieselRate() {
+      for (const rd of (this.readings || [])) {
+        const r = rd && rd.values ? rd.values.diesel_rate : null;
+        if (r !== null && r !== undefined && r !== '') return Number(r);
+      }
+      return this._dieselRate;
+    },
+    // Rupee cost of one reading's diesel = diesel used × that reading's rate (fallback to default).
+    readingDieselCost(rd) {
+      if (!rd || !this.dieselParam) return null;
+      const used = rd.day ? rd.day[this.dieselParam.code] : null;
+      if (used === null || used === undefined || used === '') return null;
+      const rate = (rd.values && rd.values.diesel_rate != null && rd.values.diesel_rate !== '')
+        ? Number(rd.values.diesel_rate) : this._dieselRate;
+      return Number(used) * rate;
+    },
     // Monthly columns = the usual params, with a computed Cost column inserted right after Diesel used.
     get rMonthlyCols() {
       const out = [];
@@ -1911,9 +1935,17 @@ function maintApp() {
     monthlyCell(p, m) {
       const vals = (m && m.values) || {};
       if (p._cost) {
-        const d = vals[p._src];
-        if (d === null || d === undefined || d === '') return '—';
-        return '₹' + (this._dieselRate * Number(d)).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        // Sum each reading's own (diesel used × its rate) for this month, so a
+        // fluctuating rate is respected rather than one flat rate for the month.
+        const ym = m && m.month ? String(m.month).slice(0, 7) : '';
+        let total = 0, any = false;
+        for (const rd of (this.readings || [])) {
+          if (!rd.reading_date || rd.reading_date.slice(0, 7) !== ym) continue;
+          const c = this.readingDieselCost(rd);
+          if (c !== null) { total += c; any = true; }
+        }
+        if (!any) return '—';
+        return '₹' + total.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
       }
       return this.fmtCell(p, (vals[p.code] !== undefined ? vals[p.code] : null));
     },
@@ -1951,9 +1983,9 @@ function maintApp() {
     },
     historyCell(p, rd) {
       if (p._cost) {
-        const d = rd && rd.day ? rd.day[p._src] : null;
-        if (d === null || d === undefined || d === '') return '—';
-        return '₹' + (this._dieselRate * Number(d)).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        const cost = this.readingDieselCost(rd);
+        if (cost === null) return '—';
+        return '₹' + cost.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
       }
       return this.fmtCell(p, rd && rd.day ? rd.day[p.code] : null);
     },
@@ -1972,7 +2004,7 @@ function maintApp() {
         if (r.ok) { const d = await r.json(); this.latestReadings = d.rows || []; }
       } catch (e) {}
     },
-    async onPickAsset() { this.rForm = this.blankReading(); this.readings = []; this.rMonthly = []; this.rFrom = ''; this.rTo = ''; if (this.rAssetId) await this.loadReadings(); this.historyView = (this.hasProduction ? 'production' : 'power'); },
+    async onPickAsset() { this.rForm = this.blankReading(); this.readings = []; this.rMonthly = []; this.rFrom = ''; this.rTo = ''; if (this.rAssetId) await this.loadReadings(); this.historyView = (this.hasProduction ? 'production' : 'power'); if (this.hasDiesel && !this.rForm.id) this.rForm.values.diesel_rate = this.lastDieselRate(); },
     async loadReadings() {
       const [a, b] = await Promise.all([
         fetch(`/maint/api/readings?asset_id=${this.rAssetId}`),
@@ -1980,7 +2012,7 @@ function maintApp() {
       if (a.ok) this.readings = await a.json();
       if (b.ok) this.rMonthly = await b.json();
     },
-    newReading() { this.rForm = this.blankReading(); },
+    newReading() { this.rForm = this.blankReading(); if (this.hasDiesel) this.rForm.values.diesel_rate = this.lastDieselRate(); },
     editReading(rd) {
       this.rForm = { id: rd.id, reading_date: rd.reading_date, start_time: rd.start_time || '',
         end_time: rd.end_time || '', values: Object.assign({}, rd.values || {}), remarks: rd.remarks || '' };
