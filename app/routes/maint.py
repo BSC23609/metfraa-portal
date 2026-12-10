@@ -2088,3 +2088,69 @@ def api_review_send(user: Employee = Depends(get_current_user),
     from .cron import _review_report
     result = _review_report(db, force=True)
     return {"ok": True, "result": result, "status": _review_status(db)}
+
+
+def _fmt_hm(minutes: int) -> str:
+    minutes = int(round(minutes))
+    h, m = divmod(minutes, 60)
+    if h and m:
+        return f"{h}h {m}m"
+    if h:
+        return f"{h}h 0m"
+    return f"{m}m"
+
+
+@router.get("/api/review/month-totals")
+def api_review_month_totals(ym: str | None = None,
+                            user: Employee = Depends(get_current_user),
+                            db: Session = Depends(get_db)):
+    """Breakdown totals for one month, for the switchable Month-wise totals card.
+    Defaults to the current month. ym = 'YYYY-MM'."""
+    _guard(db, user)
+    today = _ist_today()
+    y, m = today.year, today.month
+    if ym:
+        try:
+            y, m = int(ym[:4]), int(ym[5:7])
+        except (ValueError, IndexError):
+            raise HTTPException(400, "Bad month (use YYYY-MM)")
+    first = date(y, m, 1)
+    last = date(y, m, calendar.monthrange(y, m)[1])
+
+    bds = (db.query(MaintEvent)
+           .filter(MaintEvent.category == "Breakdown",
+                   MaintEvent.event_date >= first,
+                   MaintEvent.event_date <= last).all())
+    n = len(bds)
+    dt_min = int(round(sum((e.downtime_hrs or 0) for e in bds) * 60))
+    spares = round(sum((e.cost or 0) for e in bds), 2)
+    closed = sum(1 for e in bds if (e.status or "Open") == "Closed")
+    open_n = n - closed
+
+    longest = None
+    lead = max(bds, key=lambda e: (e.downtime_hrs or 0), default=None)
+    if lead and (lead.downtime_hrs or 0) > 0:
+        longest = {"label": _fmt_hm((lead.downtime_hrs or 0) * 60),
+                   "asset": (lead.asset.asset_code if lead.asset else None) or
+                            (lead.asset.description if lead.asset else "—"),
+                   "date": _iso(lead.event_date)}
+
+    # Earliest month that has any breakdown, to bound the month switcher.
+    e0 = (db.query(MaintEvent).filter(MaintEvent.category == "Breakdown")
+          .order_by(MaintEvent.event_date.asc()).first())
+    earliest_ym = e0.event_date.strftime("%Y-%m") if (e0 and e0.event_date) else today.strftime("%Y-%m")
+
+    return {
+        "ym": f"{y:04d}-{m:02d}",
+        "label": first.strftime("%B %Y"),
+        "breakdowns": n,
+        "downtime_min": dt_min,
+        "downtime_label": _fmt_hm(dt_min) if n else "0m",
+        "avg_label": (f"{int(round(dt_min / n))} min" if n else "—"),
+        "spares": spares,
+        "spares_label": "₹" + f"{spares:,.0f}",
+        "closed": closed, "open": open_n,
+        "longest": longest,
+        "earliest_ym": earliest_ym,
+        "current_ym": today.strftime("%Y-%m"),
+    }

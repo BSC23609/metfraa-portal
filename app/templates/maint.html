@@ -1251,6 +1251,42 @@
     </div>
     <p class="text-xs text-metfraa-gray-500 mb-6">10 resolved and 13 closed · 21 Medium and 2 High priority · Longest single stoppage 1h 25m (Arc Welding-03, 14 Jul).</p>
 
+    <!-- Month-wise totals (switchable) -->
+    <div class="bg-white rounded-xl border border-metfraa-gray-200 p-4 mb-6">
+      <div class="flex items-center justify-between mb-3">
+        <div class="font-semibold text-sm text-metfraa-ink">Month-wise totals</div>
+        <div class="flex items-center gap-1">
+          <button @click="prevMonth()" :disabled="!canPrevMonth" class="w-8 h-8 rounded-lg ring-1 ring-metfraa-gray-200 text-metfraa-gray-600 hover:bg-metfraa-gray-50 disabled:opacity-40 disabled:cursor-not-allowed text-lg leading-none">‹</button>
+          <div class="min-w-[9.5rem] text-center text-sm font-bold text-metfraa-ink" x-text="mt.label || '—'"></div>
+          <button @click="nextMonth()" :disabled="!canNextMonth" class="w-8 h-8 rounded-lg ring-1 ring-metfraa-gray-200 text-metfraa-gray-600 hover:bg-metfraa-gray-50 disabled:opacity-40 disabled:cursor-not-allowed text-lg leading-none">›</button>
+          <button @click="thisMonth()" x-show="mtYm !== (mt.current_ym||'')" class="ml-1 text-[11px] font-semibold text-metfraa-blue hover:underline">This month</button>
+        </div>
+      </div>
+      <div class="grid grid-cols-2 md:grid-cols-4 gap-4" :class="mtLoading ? 'opacity-50' : ''">
+        <div class="bg-metfraa-gray-50 rounded-xl p-4">
+          <div class="lbl-f">Breakdowns logged</div>
+          <div class="display text-3xl font-bold text-metfraa-ink" x-text="mt.breakdowns ?? 0"></div>
+        </div>
+        <div class="bg-metfraa-gray-50 rounded-xl p-4">
+          <div class="lbl-f">Total downtime</div>
+          <div class="display text-3xl font-bold text-red-600" x-text="mt.downtime_label || '0m'"></div>
+        </div>
+        <div class="bg-metfraa-gray-50 rounded-xl p-4">
+          <div class="lbl-f">Avg per breakdown</div>
+          <div class="display text-3xl font-bold text-metfraa-ink" x-text="mt.avg_label || '—'"></div>
+        </div>
+        <div class="bg-metfraa-gray-50 rounded-xl p-4">
+          <div class="lbl-f">Spares issued</div>
+          <div class="display text-3xl font-bold text-metfraa-ink" x-text="mt.spares_label || '₹0'"></div>
+        </div>
+      </div>
+      <p class="text-xs text-metfraa-gray-500 mt-3" x-show="(mt.breakdowns||0) > 0">
+        <span x-text="(mt.closed||0) + ' closed · ' + (mt.open||0) + ' open'"></span>
+        <template x-if="mt.longest"><span> · Longest single stoppage <span x-text="mt.longest.label"></span> (<span x-text="mt.longest.asset"></span><span x-show="mt.longest.date" x-text="', ' + mt.longest.date"></span>)</span></template>
+      </p>
+      <p class="text-xs text-metfraa-gray-400 mt-3" x-show="(mt.breakdowns||0) === 0 && !mtLoading">No breakdowns logged in this month.</p>
+    </div>
+
     <!-- Chart grid -->
     <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
       <div class="bg-white rounded-xl border border-metfraa-gray-200 p-4">
@@ -1387,6 +1423,7 @@ function maintApp() {
     pdfUrl: '', pdfTitle: '', pdfUploadUrl: '', pdfUploading: false,
     _reportCharts: [],
     reviewReport: {}, reviewSending: false, reviewMsg: '', reviewMsgOk: false,
+    mt: {}, mtYm: '', mtLoading: false,
 
     async loadReviewStatus() {
       try {
@@ -1413,8 +1450,27 @@ function maintApp() {
       }
     },
 
+    get canPrevMonth() { return !!(this.mt.earliest_ym && this.mtYm && this.mtYm > this.mt.earliest_ym); },
+    get canNextMonth() { return !!(this.mt.current_ym && this.mtYm && this.mtYm < this.mt.current_ym); },
+    shiftYm(ym, delta) {
+      let [y, m] = ym.split('-').map(Number); m += delta;
+      while (m < 1) { m += 12; y--; } while (m > 12) { m -= 12; y++; }
+      return y + '-' + String(m).padStart(2, '0');
+    },
+    async loadMonthTotals(ym) {
+      this.mtLoading = true;
+      try {
+        const r = await fetch('/maint/api/review/month-totals' + (ym ? '?ym=' + ym : ''));
+        if (r.ok) { this.mt = await r.json(); this.mtYm = this.mt.ym; }
+      } catch (e) { console.warn('month totals failed', e); } finally { this.mtLoading = false; }
+    },
+    prevMonth() { if (this.canPrevMonth) this.loadMonthTotals(this.shiftYm(this.mtYm, -1)); },
+    nextMonth() { if (this.canNextMonth) this.loadMonthTotals(this.shiftYm(this.mtYm, 1)); },
+    thisMonth() { if (this.mt.current_ym) this.loadMonthTotals(this.mt.current_ym); },
+
     renderReport() {
       this.loadReviewStatus();
+      this.loadMonthTotals();
       if (typeof Chart === 'undefined') return;
       this.$nextTick(() => {
         (this._reportCharts || []).forEach(c => { try { c.destroy(); } catch (e) {} });
