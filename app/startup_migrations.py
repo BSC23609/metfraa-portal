@@ -463,6 +463,25 @@ CRM_MIGRATIONS = [
 STARTUP_MIGRATIONS = STARTUP_MIGRATIONS + CRM_MIGRATIONS
 
 
+# --- Plant labour join date (fixes new joiners being marked present for days
+# before they joined). Add the column and backfill start_date from created_at
+# for existing labour. This is non-destructive. The one-time cleanup of the
+# phantom pre-join attendance rows is a separate, admin-triggered action in the
+# app (see plant.py: /api/labour/prejoin-audit and /prejoin-cleanup) so a
+# person reviews and runs it, rather than deleting payroll data on deploy. ---
+PLANT_JOINDATE_MIGRATIONS = [
+    "ALTER TABLE plant_labour ADD COLUMN IF NOT EXISTS start_date DATE",
+    "UPDATE plant_labour SET start_date = created_at::date "
+    "WHERE start_date IS NULL AND created_at IS NOT NULL",
+]
+# Best-effort: skip quietly if plant_labour has no created_at on this DB.
+OPTIONAL_MIGRATIONS = OPTIONAL_MIGRATIONS | {
+    "UPDATE plant_labour SET start_date = created_at::date "
+    "WHERE start_date IS NULL AND created_at IS NOT NULL",
+}
+STARTUP_MIGRATIONS = STARTUP_MIGRATIONS + PLANT_JOINDATE_MIGRATIONS
+
+
 def run_startup_migrations() -> None:
     """Apply pending column additions. Runs on every startup — safe.
 

@@ -836,6 +836,9 @@ class PlantLabour(Base):
     #              'flat'   = fixed ₹100/hour (₹50 per 0.5 hour).
     ot_category = Column(String(16), nullable=False, default="salary")
     ot_flat_rate = Column(Float, nullable=False, default=100)   # ₹/hour when flat
+    # Join date — the labourer counts for attendance only from this day onward.
+    # They do not appear on (and are not marked present for) earlier days.
+    start_date = Column(Date, nullable=True)
     active = Column(Boolean, default=True, nullable=False)
     created_at = Column(DateTime, default=datetime.utcnow)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)

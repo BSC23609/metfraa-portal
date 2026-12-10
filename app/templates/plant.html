@@ -329,11 +329,14 @@
         <div class="lbl">Labour Master</div>
         <button @click="editLabour(null)"
           class="px-4 py-2 rounded-lg bg-metfraa-blue text-white text-xs font-bold">+ Add labour</button>
+        <button @click="fixPrejoin()" :disabled="prejoinBusy"
+          class="px-4 py-2 rounded-lg ring-1 ring-amber-300 bg-amber-50 text-amber-700 text-xs font-bold hover:bg-amber-100 disabled:opacity-50"
+          title="Remove attendance wrongly recorded before a labourer's join date">Fix pre-join attendance</button>
       </div>
       <table class="w-full text-sm">
         <thead>
           <tr class="text-left lbl border-b border-metfraa-gray-100">
-            <th class="py-2">Name</th><th class="py-2">Designation</th>
+            <th class="py-2">Name</th><th class="py-2">Designation</th><th class="py-2">Joined</th>
             <th class="py-2 text-right">Per-day salary</th><th class="py-2 text-right">Working hrs</th><th class="py-2">Status</th><th></th>
           </tr>
         </thead>
@@ -342,6 +345,7 @@
             <tr :class="!l.active && 'opacity-50'">
               <td class="py-2 font-semibold" x-text="l.name"></td>
               <td class="py-2 text-metfraa-gray-600" x-text="l.designation || '—'"></td>
+              <td class="py-2 text-metfraa-gray-600" x-text="l.start_date || '—'"></td>
               <td class="py-2 text-right mono" x-text="'₹ ' + (l.per_day_salary||0).toLocaleString('en-IN')"></td>
               <td class="py-2 text-right mono" x-text="(l.working_hours||8)+' hrs'"></td>
               <td class="py-2"><span x-text="l.active ? 'Active' : 'Inactive'"
@@ -1120,6 +1124,9 @@
             <input x-model="form.name" class="w-full rounded-lg border-metfraa-gray-300 text-sm"></div>
           <div><label class="lbl block mb-1">Designation</label>
             <input x-model="form.designation" class="w-full rounded-lg border-metfraa-gray-300 text-sm"></div>
+          <div><label class="lbl block mb-1">Join date</label>
+            <input type="date" x-model="form.start_date" class="w-full rounded-lg border-metfraa-gray-300 text-sm">
+            <p class="text-xs text-metfraa-gray-500 mt-1">Attendance counts only from this day. They won't appear on earlier days.</p></div>
           <div><label class="lbl block mb-1">Per-day salary (₹)</label>
             <input type="number" min="0" x-model.number="form.per_day_salary"
                    class="w-full rounded-lg border-metfraa-gray-300 text-sm"></div>
@@ -1197,7 +1204,7 @@ function plantApp() {
     brEnd: new Date().toISOString().slice(0,10),
     rangeDays: [], brDay: null,
     labourAll: [], contractorsAll: [], showInactiveLabour: false, showInactiveContr: false,
-    drawer: null, form: {},
+    drawer: null, form: {}, prejoinBusy: false,
     m: null, mPeriod: '', mSubmitting: false, mSending: false,
     mBusy: null, blMonth: '', bl: null, blBusy: null,
     pdfUrl: '', pdfTitle: '',
@@ -1335,7 +1342,7 @@ function plantApp() {
       if (r.ok) this.labourAll = (await r.json()).labour;
     },
     editLabour(l) {
-      this.form = l ? { ...l } : { name: '', designation: '', per_day_salary: 0, working_hours: 8, ot_category: 'salary', ot_flat_rate: 100, active: true };
+      this.form = l ? { ...l } : { name: '', designation: '', start_date: new Date().toLocaleDateString('en-CA'), per_day_salary: 0, working_hours: 8, ot_category: 'salary', ot_flat_rate: 100, active: true };
       this.drawer = 'labour';
     },
     async saveLabour() {
@@ -1351,6 +1358,22 @@ function plantApp() {
       const r = await fetch(`/plant/api/labour/${l.id}`, { method: 'DELETE' });
       if (!r.ok) { alert('Failed'); return; }
       this.loadLabour();
+    },
+    async fixPrejoin() {
+      this.prejoinBusy = true;
+      try {
+        const a = await fetch('/plant/api/labour/prejoin-audit');
+        if (!a.ok) { alert('Could not check'); return; }
+        const d = await a.json();
+        if (!d.total_rows) { alert('No pre-join attendance found. Nothing to fix.'); return; }
+        const who = d.items.slice(0, 8).map(x => `• ${x.name} — ${x.rows} day(s) before ${x.start_date}`).join('\n');
+        const more = d.items.length > 8 ? `\n…and ${d.items.length - 8} more` : '';
+        if (!confirm(`Found ${d.total_rows} attendance day(s) recorded before the join date, across ${d.affected_labour} labourer(s):\n\n${who}${more}\n\nRemove these rows? This cannot be undone.`)) return;
+        const r = await fetch('/plant/api/labour/prejoin-cleanup', { method: 'POST' });
+        if (!r.ok) { alert('Cleanup failed'); return; }
+        const res = await r.json();
+        alert(`Removed ${res.removed} pre-join attendance row(s).`);
+      } catch (e) { alert('Failed'); } finally { this.prejoinBusy = false; }
     },
 
     async loadJobs() {

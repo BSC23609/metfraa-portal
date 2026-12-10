@@ -14,6 +14,7 @@ from datetime import date, datetime
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse, Response
 from fastapi.templating import Jinja2Templates
+from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from ..access import get_access
@@ -155,7 +156,12 @@ def api_day(date: str | None = None, user: Employee = Depends(get_current_user),
     _guard(db, user)
     d = _parse_date(date)
 
-    labour = (db.query(PlantLabour).filter(PlantLabour.active == True)  # noqa: E712
+    # Only labourers who had joined by this date appear — a new joiner must not
+    # show up (and default to present) on days before their start date.
+    labour = (db.query(PlantLabour)
+              .filter(PlantLabour.active == True,  # noqa: E712
+                      or_(PlantLabour.start_date == None,  # noqa: E711
+                          PlantLabour.start_date <= d))
               .order_by(PlantLabour.id).all())
     lmarks = {a.labour_id: a.status for a in
               db.query(PlantLabourAttendance)
@@ -507,8 +513,58 @@ def api_labour_list(include_inactive: str | None = None,
                         "per_day_salary": l.per_day_salary,
                         "working_hours": l.working_hours,
                         "ot_category": l.ot_category, "ot_flat_rate": l.ot_flat_rate,
+                        "start_date": l.start_date.isoformat() if l.start_date else None,
                         "active": l.active}
                        for l in rows]}
+
+
+@router.get("/api/labour/prejoin-audit")
+def api_labour_prejoin_audit(user: Employee = Depends(get_current_user),
+                             db: Session = Depends(get_db)):
+    """Report attendance rows dated before each labourer's join date — the
+    phantom 'present on earlier days' rows the old behaviour created. Read-only;
+    answers 'has this happened for other entries too?'."""
+    _guard(db, user)
+    rows = (db.query(PlantLabourAttendance, PlantLabour)
+            .join(PlantLabour, PlantLabourAttendance.labour_id == PlantLabour.id)
+            .filter(PlantLabour.start_date != None,  # noqa: E711
+                    PlantLabourAttendance.att_date < PlantLabour.start_date).all())
+    by = {}
+    for a, l in rows:
+        e = by.setdefault(l.id, {"labour_id": l.id, "name": l.name,
+                                 "start_date": l.start_date.isoformat() if l.start_date else None,
+                                 "rows": 0, "present": 0,
+                                 "earliest": None, "latest": None})
+        e["rows"] += 1
+        if a.status == "P":
+            e["present"] += 1
+        iso = a.att_date.isoformat()
+        if e["earliest"] is None or iso < e["earliest"]:
+            e["earliest"] = iso
+        if e["latest"] is None or iso > e["latest"]:
+            e["latest"] = iso
+    items = sorted(by.values(), key=lambda x: -x["rows"])
+    return {"total_rows": sum(x["rows"] for x in items),
+            "affected_labour": len(items), "items": items}
+
+
+@router.post("/api/labour/prejoin-cleanup")
+def api_labour_prejoin_cleanup(user: Employee = Depends(get_current_user),
+                               db: Session = Depends(get_db)):
+    """Admin-triggered one-time fix: remove attendance rows dated before a
+    labourer's join date (they cannot have attended before joining)."""
+    _guard(db, user)
+    ids = [r[0] for r in
+           db.query(PlantLabourAttendance.id)
+           .join(PlantLabour, PlantLabourAttendance.labour_id == PlantLabour.id)
+           .filter(PlantLabour.start_date != None,  # noqa: E711
+                   PlantLabourAttendance.att_date < PlantLabour.start_date).all()]
+    if ids:
+        (db.query(PlantLabourAttendance)
+         .filter(PlantLabourAttendance.id.in_(ids))
+         .delete(synchronize_session=False))
+        db.commit()
+    return {"ok": True, "removed": len(ids)}
 
 
 @router.post("/api/labour")
@@ -540,6 +596,14 @@ async def api_labour_save(request: Request, user: Employee = Depends(get_current
             return 100.0
         return r if r > 0 else 100.0
 
+    def _join(v, fallback):
+        if v in (None, ""):
+            return fallback
+        try:
+            return datetime.strptime(str(v)[:10], "%Y-%m-%d").date()
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Invalid join date (YYYY-MM-DD)")
+
     lid = b.get("id")
     if lid:
         l = db.query(PlantLabour).filter(PlantLabour.id == lid).first()
@@ -551,6 +615,8 @@ async def api_labour_save(request: Request, user: Employee = Depends(get_current
         l.working_hours = _wh_l(b.get("working_hours"))
         l.ot_category = "flat" if (b.get("ot_category") == "flat") else "salary"
         l.ot_flat_rate = _flat_l(b.get("ot_flat_rate"))
+        if "start_date" in b:
+            l.start_date = _join(b.get("start_date"), l.start_date)
         if "active" in b:
             l.active = bool(b["active"])
     else:
@@ -560,6 +626,7 @@ async def api_labour_save(request: Request, user: Employee = Depends(get_current
                            working_hours=_wh_l(b.get("working_hours")),
                            ot_category=("flat" if b.get("ot_category") == "flat" else "salary"),
                            ot_flat_rate=_flat_l(b.get("ot_flat_rate")),
+                           start_date=_join(b.get("start_date"), datetime.utcnow().date()),
                            active=bool(b.get("active", True))))
     db.commit()
     return {"ok": True}
