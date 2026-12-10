@@ -710,7 +710,43 @@
               <template x-for="a in assets" :key="a.id"><option :value="a.id" x-text="a.asset_code + ' — ' + a.description"></option></template>
             </select>
           </div>
-          <div><label class="lbl-f">Task *</label><input type="text" x-model="pmForm.task" class="inp" placeholder="e.g. Oil + filter change" /></div>
+          <div class="border-t border-metfraa-gray-200 pt-4">
+            <div class="flex items-center justify-between mb-2">
+              <label class="lbl-f mb-0">Checklist — check points *</label>
+              <span x-show="pmChecklistLoading" class="text-[11px] text-metfraa-gray-400">Loading…</span>
+            </div>
+            <p class="text-[11px] text-metfraa-gray-500 mb-2">These check points appear in this machine's PM check sheet. Shared by all units of the same machine.</p>
+            <div class="overflow-hidden rounded-lg border border-metfraa-gray-200">
+              <table class="w-full text-sm">
+                <thead>
+                  <tr class="bg-metfraa-gray-50 text-left">
+                    <th class="px-2 py-1.5 text-[11px] font-bold text-metfraa-gray-500 w-8">#</th>
+                    <th class="px-2 py-1.5 text-[11px] font-bold text-metfraa-gray-500">Check point</th>
+                    <th class="px-2 py-1.5 text-[11px] font-bold text-metfraa-gray-500 w-32">Standard</th>
+                    <th class="px-2 py-1.5 text-[11px] font-bold text-metfraa-gray-500 w-16">Freq</th>
+                    <th class="px-1 py-1.5 w-8"></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <template x-for="(c,idx) in pmForm.checklist" :key="idx">
+                    <tr class="border-t border-metfraa-gray-100">
+                      <td class="px-2 py-1 text-xs text-metfraa-gray-400" x-text="idx+1"></td>
+                      <td class="px-1 py-1"><input type="text" x-model="c.check_point" class="w-full text-sm border-0 bg-transparent focus:ring-0 px-1 py-1" placeholder="e.g. Cleaning of filter" /></td>
+                      <td class="px-1 py-1"><input type="text" x-model="c.standard" class="w-full text-sm border-0 bg-transparent focus:ring-0 px-1 py-1" placeholder="e.g. CLEAN" /></td>
+                      <td class="px-1 py-1">
+                        <select x-model="c.frequency" class="w-full text-xs border-0 bg-transparent focus:ring-0 px-1 py-1">
+                          <option value="M">M</option><option value="Y">Y</option>
+                        </select>
+                      </td>
+                      <td class="px-1 py-1 text-center"><button type="button" @click="pmForm.checklist.splice(idx,1)" class="text-metfraa-gray-300 hover:text-red-500 text-lg leading-none">&times;</button></td>
+                    </tr>
+                  </template>
+                  <tr x-show="!pmForm.checklist.length"><td colspan="5" class="px-2 py-3 text-xs text-metfraa-gray-400 text-center">No check points yet. Add one below.</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <button type="button" @click="pmForm.checklist.push({check_point:'',standard:'',frequency:'M'})" class="mt-2 text-xs font-semibold text-metfraa-blue hover:underline">+ Add check point</button>
+          </div>
           <div>
             <label class="lbl-f">Frequency *</label>
             <div class="grid grid-cols-4 gap-2">
@@ -756,44 +792,6 @@
           </div>
           <div><label class="lbl-f">Also due at meter + <span class="text-metfraa-gray-400 normal-case">(optional)</span></label><input type="number" step="any" x-model.number="pmForm.interval_meter" class="inp" placeholder="e.g. 500 hrs" /></div>
           <label class="flex items-center gap-2 text-sm text-metfraa-gray-700"><input type="checkbox" x-model="pmForm.active" class="rounded border-metfraa-gray-300 text-metfraa-blue focus:ring-metfraa-blue" /> Active</label>
-
-          <div class="border-t border-metfraa-gray-200 pt-4">
-            <div class="flex items-center justify-between mb-2">
-              <label class="lbl-f mb-0">Checklist — check points</label>
-              <span x-show="pmChecklistLoading" class="text-[11px] text-metfraa-gray-400">Loading…</span>
-            </div>
-            <p class="text-[11px] text-metfraa-gray-500 mb-2">These check points appear in this machine's PM check sheet. Shared by all units of the same machine.</p>
-            <div class="overflow-hidden rounded-lg border border-metfraa-gray-200">
-              <table class="w-full text-sm">
-                <thead>
-                  <tr class="bg-metfraa-gray-50 text-left">
-                    <th class="px-2 py-1.5 text-[11px] font-bold text-metfraa-gray-500 w-8">#</th>
-                    <th class="px-2 py-1.5 text-[11px] font-bold text-metfraa-gray-500">Check point</th>
-                    <th class="px-2 py-1.5 text-[11px] font-bold text-metfraa-gray-500 w-32">Standard</th>
-                    <th class="px-2 py-1.5 text-[11px] font-bold text-metfraa-gray-500 w-16">Freq</th>
-                    <th class="px-1 py-1.5 w-8"></th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <template x-for="(c,idx) in pmForm.checklist" :key="idx">
-                    <tr class="border-t border-metfraa-gray-100">
-                      <td class="px-2 py-1 text-xs text-metfraa-gray-400" x-text="idx+1"></td>
-                      <td class="px-1 py-1"><input type="text" x-model="c.check_point" class="w-full text-sm border-0 bg-transparent focus:ring-0 px-1 py-1" placeholder="e.g. Cleaning of filter" /></td>
-                      <td class="px-1 py-1"><input type="text" x-model="c.standard" class="w-full text-sm border-0 bg-transparent focus:ring-0 px-1 py-1" placeholder="e.g. CLEAN" /></td>
-                      <td class="px-1 py-1">
-                        <select x-model="c.frequency" class="w-full text-xs border-0 bg-transparent focus:ring-0 px-1 py-1">
-                          <option value="M">M</option><option value="Y">Y</option>
-                        </select>
-                      </td>
-                      <td class="px-1 py-1 text-center"><button type="button" @click="pmForm.checklist.splice(idx,1)" class="text-metfraa-gray-300 hover:text-red-500 text-lg leading-none">&times;</button></td>
-                    </tr>
-                  </template>
-                  <tr x-show="!pmForm.checklist.length"><td colspan="5" class="px-2 py-3 text-xs text-metfraa-gray-400 text-center">No check points yet. Add one below.</td></tr>
-                </tbody>
-              </table>
-            </div>
-            <button type="button" @click="pmForm.checklist.push({check_point:'',standard:'',frequency:'M'})" class="mt-2 text-xs font-semibold text-metfraa-blue hover:underline">+ Add check point</button>
-          </div>
         </div>
         <div class="p-5 border-t border-metfraa-gray-200 flex justify-end gap-2">
           <button @click="pmModal=false" class="text-sm px-4 py-2 rounded-lg border border-metfraa-gray-300 hover:bg-metfraa-gray-50">Cancel</button>
@@ -2045,7 +2043,10 @@ function maintApp() {
     async savePlan() {
       const f = this.pmForm;
       if (!f.asset_id) { toast('Select an asset', 'error'); return; }
-      if (!f.task || !f.task.trim()) { toast('Task is required', 'error'); return; }
+      const pts = (f.checklist || []).map(c => (c.check_point || '').trim()).filter(Boolean);
+      if (!pts.length) { toast('Add at least one check point', 'error'); return; }
+      // The plan's task label is derived from its check points (no separate Task field).
+      f.task = pts.length > 1 ? (pts[0] + ' +' + (pts.length - 1) + ' more') : pts[0];
       if (!f.frequency) { toast('Choose a frequency', 'error'); return; }
       if (f.frequency === 'weekly' && !(f.weekdays || []).length) { toast('Select at least one weekday', 'error'); return; }
       if (f.frequency === 'monthly' && !(f.day_of_month >= 1 && f.day_of_month <= 31)) { toast('Enter a day of month (1-31)', 'error'); return; }
