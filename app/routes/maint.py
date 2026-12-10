@@ -1030,6 +1030,12 @@ def _plan_json(db: Session, p: MaintPMPlan, holidays=None):
     }
 
 
+class ChecklistItemIn(BaseModel):
+    check_point: str
+    standard: str | None = None
+    frequency: str | None = "M"
+
+
 class PMPlanIn(BaseModel):
     asset_id: int
     task: str
@@ -1041,6 +1047,10 @@ class PMPlanIn(BaseModel):
     end_date: str | None = None
     interval_meter: float | None = None
     active: bool = True
+    # Optional PM check points for this plan's machine (used by the PM check
+    # sheet). When present, they REPLACE that machine's check points. Omit the
+    # field entirely to leave the existing checklist untouched.
+    checklist: list[ChecklistItemIn] | None = None
 
 
 class PMDoneIn(BaseModel):
@@ -1063,6 +1073,34 @@ def _validate_plan(payload: PMPlanIn):
         raise HTTPException(400, "Enter a day of month (1-31)")
     if payload.frequency == "quarterly" and sorted(payload.quarter_months or []) not in [list(g) for g in _QUARTER_GROUPS]:
         raise HTTPException(400, "Choose a valid quarter group")
+
+
+def _machine_key_for_asset(db: Session, asset: MaintAsset) -> str:
+    """The check-sheet 'machine' string this asset belongs to. Reuses an existing
+    checklist machine when the asset description matches one (so edits land on the
+    same checklist every unit shares); otherwise falls back to the description."""
+    nd = _norm_machine(asset.description)
+    if nd:
+        for (m,) in db.query(MaintPmChecklistItem.machine).distinct().all():
+            nm = _norm_machine(m)
+            if nm and (nm in nd or nd in nm):
+                return m
+    return asset.description
+
+
+def _apply_checklist(db: Session, asset: MaintAsset, items: list[ChecklistItemIn]):
+    """Replace the machine's PM check points with the submitted set."""
+    machine = _machine_key_for_asset(db, asset)
+    db.query(MaintPmChecklistItem).filter(MaintPmChecklistItem.machine == machine).delete()
+    for i, it in enumerate(items, start=1):
+        cp = (it.check_point or "").strip()
+        if not cp:
+            continue
+        freq = (it.frequency or "M").upper()[:4] or "M"
+        db.add(MaintPmChecklistItem(
+            machine=machine, sn=i, check_point=cp,
+            standard=(it.standard or "").strip() or None,
+            frequency=freq, sort_order=i, active=True))
 
 
 def _apply_plan(p: MaintPMPlan, payload: PMPlanIn):
@@ -1101,6 +1139,9 @@ def api_create_plan(payload: PMPlanIn, user: Employee = Depends(get_current_user
     p = MaintPMPlan(asset_id=payload.asset_id)
     _apply_plan(p, payload)
     db.add(p); db.commit(); db.refresh(p)
+    if payload.checklist:   # only replace when rows are supplied (never wipe on empty)
+        _apply_checklist(db, db.get(MaintAsset, payload.asset_id), payload.checklist)
+        db.commit()
     materialize_due_pm(db)
     return _plan_json(db, p)
 
@@ -1116,8 +1157,30 @@ def api_update_plan(plan_id: int, payload: PMPlanIn,
     _validate_plan(payload)
     _apply_plan(p, payload)
     db.commit(); db.refresh(p)
+    if payload.checklist:   # only replace when rows are supplied (never wipe on empty)
+        _apply_checklist(db, db.get(MaintAsset, payload.asset_id), payload.checklist)
+        db.commit()
     materialize_due_pm(db)
     return _plan_json(db, p)
+
+
+@router.get("/api/pm-plans/asset-checklist")
+def api_plan_asset_checklist(asset_id: int, user: Employee = Depends(get_current_user),
+                             db: Session = Depends(get_db)):
+    """Existing PM check points for an asset's machine — used to pre-fill the
+    checklist editor in the Add/Edit plan modal."""
+    _guard(db, user)
+    a = db.get(MaintAsset, asset_id)
+    if not a:
+        raise HTTPException(404, "Unknown asset")
+    machine = _machine_key_for_asset(db, a)
+    items = (db.query(MaintPmChecklistItem)
+             .filter(MaintPmChecklistItem.machine == machine,
+                     MaintPmChecklistItem.active == True)  # noqa: E712
+             .order_by(MaintPmChecklistItem.sort_order, MaintPmChecklistItem.sn).all())
+    return {"machine": machine,
+            "checklist": [{"check_point": i.check_point, "standard": i.standard,
+                           "frequency": i.frequency or "M"} for i in items]}
 
 
 @router.delete("/api/pm-plans/{plan_id}")
