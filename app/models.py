@@ -1770,6 +1770,10 @@ class PWSite(Base):
     cess_pct = Column(Float, default=1)
     tds_pct = Column(Float, default=2)
     gst_pct = Column(Float, default=18)
+    # Per-site payroll config (Slice 5): statutory % and the pay-week start day.
+    pf_pct = Column(Float, default=12)
+    esi_pct = Column(Float, default=0.75)
+    week_start_dow = Column(Integer, default=5)   # Mon=0 .. Sun=6 ; 5 = Saturday
     po_filename = Column(String(255))
     po_content = Column(LargeBinary)
     created_at = Column(DateTime, default=datetime.utcnow)

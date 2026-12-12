@@ -481,6 +481,15 @@ OPTIONAL_MIGRATIONS = OPTIONAL_MIGRATIONS | {
 }
 STARTUP_MIGRATIONS = STARTUP_MIGRATIONS + PLANT_JOINDATE_MIGRATIONS
 
+# Project Operations payroll (Slice 5): make PF %, ESI % and the pay-week
+# start day editable per site on the existing pw_sites table.
+PW_PAYROLL_CFG_MIGRATIONS = [
+    "ALTER TABLE pw_sites ADD COLUMN IF NOT EXISTS pf_pct DOUBLE PRECISION DEFAULT 12",
+    "ALTER TABLE pw_sites ADD COLUMN IF NOT EXISTS esi_pct DOUBLE PRECISION DEFAULT 0.75",
+    "ALTER TABLE pw_sites ADD COLUMN IF NOT EXISTS week_start_dow INTEGER DEFAULT 5",
+]
+STARTUP_MIGRATIONS = STARTUP_MIGRATIONS + PW_PAYROLL_CFG_MIGRATIONS
+
 
 def run_startup_migrations() -> None:
     """Apply pending column additions. Runs on every startup — safe.

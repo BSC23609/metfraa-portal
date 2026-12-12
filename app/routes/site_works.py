@@ -79,6 +79,9 @@ def _site_json(s: PWSite) -> dict:
         "status": s.status or "open",
         "retention_pct": s.retention_pct, "cess_pct": s.cess_pct,
         "tds_pct": s.tds_pct, "gst_pct": s.gst_pct,
+        "pf_pct": (s.pf_pct if s.pf_pct is not None else 12),
+        "esi_pct": (s.esi_pct if s.esi_pct is not None else 0.75),
+        "week_start_dow": (s.week_start_dow if s.week_start_dow is not None else 5),
         "has_po": bool(s.po_content), "po_filename": s.po_filename or "",
     }
 
@@ -126,6 +129,16 @@ async def api_site_save(request: Request, user: Employee = Depends(get_current_u
     s.cess_pct = _pct("cess_pct", s.cess_pct if sid else 1)
     s.tds_pct = _pct("tds_pct", s.tds_pct if sid else 2)
     s.gst_pct = _pct("gst_pct", s.gst_pct if sid else 18)
+    s.pf_pct = _pct("pf_pct", (s.pf_pct if s.pf_pct is not None else 12) if sid else 12)
+    s.esi_pct = _pct("esi_pct", (s.esi_pct if s.esi_pct is not None else 0.75) if sid else 0.75)
+    if "week_start_dow" in b:
+        try:
+            dow = int(b.get("week_start_dow"))
+        except (TypeError, ValueError):
+            dow = 5
+        s.week_start_dow = dow if 0 <= dow <= 6 else 5
+    elif not sid:
+        s.week_start_dow = 5
     db.commit()
     return {"ok": True, "id": s.id}
 
@@ -719,11 +732,29 @@ def _pdate_opt(sv):
         return None
 
 
-def _week_start(d):
-    """Saturday that begins the pay week containing date d."""
-    diff = (d.weekday() - 5) % 7   # Mon=0..Sun=6 ; Sat->0, Sun->1, ... Fri->6
+def _week_start(d, dow=5):
+    """First day (weekday `dow`, Mon=0..Sun=6; default 5=Saturday) of the pay
+    week containing date d."""
+    try:
+        dow = int(dow)
+    except (TypeError, ValueError):
+        dow = 5
+    if not (0 <= dow <= 6):
+        dow = 5
+    diff = (d.weekday() - dow) % 7
     from datetime import timedelta
     return d - timedelta(days=diff)
+
+
+def _site_or_404(db: Session, sid: int) -> PWSite:
+    s = db.query(PWSite).filter(PWSite.id == sid).first()
+    if not s:
+        raise HTTPException(status_code=404, detail="Site not found")
+    return s
+
+
+def _site_dow(s: PWSite) -> int:
+    return s.week_start_dow if (s and s.week_start_dow is not None) else 5
 
 
 def _week_end(ws):
@@ -932,8 +963,9 @@ def api_attendance(sid: int, date: str | None = None,
                    user: Employee = Depends(get_current_user),
                    db: Session = Depends(get_db)):
     _guard(db, user); _ensure()
+    site = _site_or_404(db, sid)
     d = _parse_date(date)
-    ws = _week_start(d)
+    ws = _week_start(d, _site_dow(site))
     workers = db.query(PWWorker).filter(
         PWWorker.site_id == sid, PWWorker.active == True).order_by(PWWorker.name).all()  # noqa: E712
     # only those who had joined on/before d
@@ -1047,7 +1079,7 @@ def api_advance_delete(aid: int, user: Employee = Depends(get_current_user),
 
 # ------------------------------------------------------------ pay run
 
-def _compute_run(db: Session, sid: int, ws):
+def _compute_run(db: Session, sid: int, ws, pf_pct=DEFAULT_PF_PCT, esi_pct=DEFAULT_ESI_PCT):
     """Build the weekly wage register for site sid, week starting ws (Saturday).
     Returns {lines, totals, week_start, week_end}."""
     we = _week_end(ws)
@@ -1092,8 +1124,8 @@ def _compute_run(db: Session, sid: int, ws):
         ot_amt = _r2(x["ot"] * otr)
         gross = _r2(basic + ot_amt)
         ded = adv_by_worker.get(wid, {k: 0.0 for k in ADV_TYPES})
-        pf = _r2(basic * DEFAULT_PF_PCT / 100) if w.pf else 0
-        esi = _r2(gross * DEFAULT_ESI_PCT / 100) if w.esi else 0
+        pf = _r2(basic * float(pf_pct or 0) / 100) if w.pf else 0
+        esi = _r2(gross * float(esi_pct or 0) / 100) if w.esi else 0
         dtot = _r2(sum(ded.get(k, 0) for k in ADV_TYPES) + pf + esi)
         lines.append({
             "worker_id": wid, "code": w.code or "", "name": w.name or "",
@@ -1131,7 +1163,8 @@ def api_payrun(sid: int, week_start: str | None = None,
                user: Employee = Depends(get_current_user),
                db: Session = Depends(get_db)):
     _guard(db, user); _ensure()
-    ws = _week_start(_parse_date(week_start))
+    site = _site_or_404(db, sid)
+    ws = _week_start(_parse_date(week_start), _site_dow(site))
     run = db.query(PWPayRun).filter(
         PWPayRun.site_id == sid, PWPayRun.week_start == ws).first()
     import json as _json
@@ -1141,7 +1174,7 @@ def api_payrun(sid: int, week_start: str | None = None,
                 "totals": _json.loads(run.totals_json or "{}"),
                 "week_start": ws.isoformat(), "week_end": _week_end(ws).isoformat()}
     else:
-        data = _compute_run(db, sid, ws)
+        data = _compute_run(db, sid, ws, site.pf_pct, site.esi_pct)
     data["status"] = (run.status if run else "draft")
     data["paid_date"] = (run.paid_date.isoformat() if (run and run.paid_date) else "")
     return {"run": data, "can_edit": _can_edit(db, user)}
@@ -1155,9 +1188,10 @@ async def api_payrun_mark_paid(sid: int, request: Request,
     if not _can_edit(db, user):
         raise HTTPException(status_code=403, detail="Read-only access")
     body = await request.json()
-    ws = _week_start(_parse_date(body.get("week_start")))
+    site = _site_or_404(db, sid)
+    ws = _week_start(_parse_date(body.get("week_start")), _site_dow(site))
     we = _week_end(ws)
-    data = _compute_run(db, sid, ws)
+    data = _compute_run(db, sid, ws, site.pf_pct, site.esi_pct)
     if not data["lines"]:
         raise HTTPException(status_code=400, detail="No attendance in this week")
     import json as _json
@@ -1170,8 +1204,8 @@ async def api_payrun_mark_paid(sid: int, request: Request,
         raise HTTPException(status_code=400, detail="This week is already marked paid")
     run.week_end = we
     run.status = "paid"
-    run.pf_pct = DEFAULT_PF_PCT
-    run.esi_pct = DEFAULT_ESI_PCT
+    run.pf_pct = site.pf_pct if site.pf_pct is not None else DEFAULT_PF_PCT
+    run.esi_pct = site.esi_pct if site.esi_pct is not None else DEFAULT_ESI_PCT
     run.totals_json = _json.dumps(data["totals"])
     run.lines_json = _json.dumps(data["lines"])
     run.paid_date = _date.today()
