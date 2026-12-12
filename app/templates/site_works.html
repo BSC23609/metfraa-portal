@@ -13,6 +13,16 @@
     </div>
   </div>
 
+  <!-- Mode switch -->
+  <div class="inline-flex rounded-xl bg-metfraa-gray-100 p-1 mb-5">
+    <button @click="setMode('mgmt')"
+      :class="mode==='mgmt' ? 'bg-white text-metfraa-ink shadow-sm' : 'text-metfraa-gray-500 hover:text-metfraa-ink'"
+      class="px-5 py-2 rounded-lg text-sm font-bold">Project Management</button>
+    <button @click="setMode('wages')"
+      :class="mode==='wages' ? 'bg-white text-metfraa-ink shadow-sm' : 'text-metfraa-gray-500 hover:text-metfraa-ink'"
+      class="px-5 py-2 rounded-lg text-sm font-bold">Daily Wages</button>
+  </div>
+
   <!-- Tabs -->
   <div class="flex gap-1 mb-6 border-b border-metfraa-gray-200 flex-wrap">
     <template x-for="t in tabs" :key="t.id">
@@ -791,7 +801,11 @@
 <script>
 function siteWorks(){
   return {
-    tabs:[{id:'sites',label:'Sites'},{id:'boq',label:'BOQ & Rates'},{id:'meas',label:'Measurements'},{id:'jmr',label:'JMR'},{id:'bills',label:'RA Bills'},{id:'labour',label:'Labour'},{id:'att',label:'Attendance'},{id:'pay',label:'Weekly Pay'},{id:'adv',label:'Advances'}],
+    mode:'mgmt',
+    mgmtTabs:[{id:'sites',label:'Sites'},{id:'boq',label:'BOQ & Rates'},{id:'meas',label:'Measurements'},{id:'jmr',label:'JMR'},{id:'bills',label:'RA Bills'}],
+    wageTabs:[{id:'labour',label:'Labour'},{id:'att',label:'Attendance'},{id:'pay',label:'Weekly Pay'},{id:'adv',label:'Advances'}],
+    get tabs(){ return this.mode==='wages' ? this.wageTabs : this.mgmtTabs; },
+    setMode(m){ this.mode=m; this.tab = (m==='wages' ? 'labour' : 'sites'); },
     tab:'sites', sites:[], canEdit:false, showClosed:false,
     drawer:false, form:{},
     boqSite:0, boq:[], boqSaving:false, poBusy:false, poModal:false, poCandidates:[],
