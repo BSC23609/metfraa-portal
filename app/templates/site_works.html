@@ -1103,6 +1103,66 @@
     </div>
   </div>
 
+  <!-- ============ ATTENDANCE (daily manpower log) ============ -->
+  <div x-show="tab === 'attn'">
+    <div class="flex flex-wrap items-center gap-3 mb-5">
+      <select x-model.number="mpSite" @change="loadManpower()" class="rounded-lg border-metfraa-gray-300 text-sm font-semibold">
+        <option value="0">— Select a site —</option>
+        <template x-for="s in sites" :key="s.id"><option :value="s.id" x-text="s.name"></option></template>
+      </select>
+      <select x-model.number="mpVendor" @change="loadManpower()" class="rounded-lg border-metfraa-gray-300 text-sm">
+        <option value="0">All contractors</option>
+        <template x-for="v in vendorsList" :key="v.id"><option :value="v.id" x-text="v.name"></option></template>
+      </select>
+      <input type="month" x-model="mpMonth" @change="loadManpower()" class="rounded-lg border-metfraa-gray-300 text-sm">
+    </div>
+    <p class="text-xs text-metfraa-gray-500 mb-4">Daily manpower log (head-count per day, as in your NMR manpower sheets). Individual worker names aren't tracked — your site sheets record counts by contractor, not names.</p>
+
+    <template x-if="!mpSite"><p class="text-sm text-metfraa-gray-500">Select a site to view and record its daily manpower.</p></template>
+
+    <div x-show="mpSite">
+      <div class="grid grid-cols-3 gap-3 mb-5 max-w-lg">
+        <div class="bg-white rounded-xl border border-metfraa-gray-200 p-3"><div class="text-xs text-metfraa-gray-500">Days logged</div><div class="text-xl font-bold text-metfraa-ink" x-text="mpTotals.days"></div></div>
+        <div class="bg-white rounded-xl border border-metfraa-gray-200 p-3"><div class="text-xs text-metfraa-gray-500">Mandays</div><div class="text-xl font-bold text-metfraa-ink" x-text="mpTotals.mandays"></div></div>
+        <div class="bg-white rounded-xl border border-metfraa-gray-200 p-3"><div class="text-xs text-metfraa-gray-500">Total hours</div><div class="text-xl font-bold text-metfraa-ink" x-text="mpTotals.hours"></div></div>
+      </div>
+
+      <div x-show="canEdit" class="bg-white rounded-xl border border-metfraa-gray-200 p-4 mb-4">
+        <div class="font-semibold text-metfraa-ink text-sm mb-2">Add / update a day <span class="text-xs font-normal text-metfraa-gray-400" x-show="mpVendor">for the selected contractor</span></div>
+        <div class="flex flex-wrap items-end gap-2">
+          <div><label class="text-xs text-metfraa-gray-500 block mb-1">Date</label><input type="date" x-model="mpForm.mdate" class="rounded-lg border-metfraa-gray-300 text-sm"></div>
+          <div><label class="text-xs text-metfraa-gray-500 block mb-1">Manpower</label><input type="number" step="1" min="0" x-model.number="mpForm.manpower" class="w-24 rounded-lg border-metfraa-gray-300 text-sm text-right"></div>
+          <div><label class="text-xs text-metfraa-gray-500 block mb-1">In</label><input x-model="mpForm.in_time" class="w-20 rounded-lg border-metfraa-gray-300 text-sm"></div>
+          <div><label class="text-xs text-metfraa-gray-500 block mb-1">Out</label><input x-model="mpForm.out_time" class="w-20 rounded-lg border-metfraa-gray-300 text-sm"></div>
+          <div><label class="text-xs text-metfraa-gray-500 block mb-1">Hrs/head</label><input type="number" step="0.5" x-model.number="mpForm.hrs_per_head" class="w-20 rounded-lg border-metfraa-gray-300 text-sm text-right"></div>
+          <div><label class="text-xs text-metfraa-gray-500 block mb-1">Total hrs</label><div class="w-20 px-2 py-2 rounded-lg bg-metfraa-gray-50 text-sm text-right font-semibold" x-text="mpFormTotal"></div></div>
+          <div class="flex-1 min-w-[120px]"><label class="text-xs text-metfraa-gray-500 block mb-1">Remark</label><input x-model="mpForm.remark" class="w-full rounded-lg border-metfraa-gray-300 text-sm"></div>
+          <button @click="saveMp()" class="px-4 py-2 rounded-lg bg-metfraa-blue text-white text-sm font-bold">Save</button>
+        </div>
+        <p x-show="!mpVendor" class="text-xs text-metfraa-gray-400 mt-2">Tip: pick a contractor above to log manpower against that team; leave on "All contractors" for a site-level count.</p>
+      </div>
+
+      <template x-if="!mpRows.length"><p class="text-sm text-metfraa-gray-500">No entries this month.</p></template>
+      <div x-show="mpRows.length" class="overflow-x-auto bg-white rounded-xl border border-metfraa-gray-200">
+        <table class="w-full text-sm">
+          <thead class="bg-metfraa-gray-50 text-metfraa-gray-500"><tr class="text-left">
+            <th class="px-3 py-2 font-semibold">Date</th><th class="px-3 py-2 font-semibold">Contractor</th><th class="px-3 py-2 font-semibold text-right">Manpower</th><th class="px-3 py-2 font-semibold">In</th><th class="px-3 py-2 font-semibold">Out</th><th class="px-3 py-2 font-semibold text-right">Hrs/head</th><th class="px-3 py-2 font-semibold text-right">Total hrs</th><th class="px-3 py-2 font-semibold">Remark</th><th></th></tr></thead>
+          <tbody>
+            <template x-for="m in mpRows" :key="m.id">
+              <tr class="border-t border-metfraa-gray-100">
+                <td class="px-3 py-1.5" x-text="m.mdate"></td><td class="px-3 py-1.5 text-metfraa-gray-500" x-text="m.vendor||'—'"></td>
+                <td class="px-3 py-1.5 text-right font-semibold" x-text="m.manpower"></td><td class="px-3 py-1.5" x-text="m.in_time||'—'"></td><td class="px-3 py-1.5" x-text="m.out_time||'—'"></td>
+                <td class="px-3 py-1.5 text-right" x-text="m.hrs_per_head"></td><td class="px-3 py-1.5 text-right" x-text="m.total_hrs"></td><td class="px-3 py-1.5 text-metfraa-gray-500" x-text="m.remark||''"></td>
+                <td class="px-3 py-1.5 text-right whitespace-nowrap"><template x-if="canEdit"><span><button @click="editMp(m)" class="text-metfraa-blue font-semibold">Edit</button><button @click="delMp(m)" class="text-red-600 font-semibold ml-2">✕</button></span></template></td>
+              </tr>
+            </template>
+          </tbody>
+          <tfoot class="bg-metfraa-gray-50 font-bold text-metfraa-ink"><tr class="border-t border-metfraa-gray-200"><td class="px-3 py-2" colspan="2" x-text="mpTotals.days+' days'"></td><td class="px-3 py-2 text-right" x-text="mpTotals.mandays"></td><td colspan="3"></td><td class="px-3 py-2 text-right" x-text="mpTotals.hours"></td><td colspan="2"></td></tr></tfoot>
+        </table>
+      </div>
+    </div>
+  </div>
+
   <!-- ============ WEEKLY PAYMENT (contractor-bill) ============ -->
   <div x-show="tab === 'payrun'">
     <div class="flex flex-wrap items-center gap-3 mb-5">
@@ -1500,7 +1560,7 @@ function siteWorks(){
     backToLanding(){ this.view='landing'; this.tab=''; },
     backOut(){ if(this.wagesOnly){ window.location.href='/'; } else { this.backToLanding(); } },
     mgmtTabs:[{id:'board',label:'Site board'},{id:'mob',label:'Mobilisation'},{id:'daily',label:'Daily report'},{id:'labreg',label:'Labour register'},{id:'meas',label:'Measurements'},{id:'jmr',label:'JMR'},{id:'bills',label:'RA Bills'},{id:'boq',label:'BOQ & Rates'},{id:'sites',label:'Sites'},{id:'setup',label:'Setup'}],
-    wageTabs:[{id:'payrun',label:'Weekly Payment'},{id:'bills',label:'Bills'},{id:'outstanding',label:'Outstanding'},{id:'vendors',label:'Contractors & Vendors'},{id:'setup',label:'Setup'}],
+    wageTabs:[{id:'payrun',label:'Weekly Payment'},{id:'bills',label:'Bills'},{id:'attn',label:'Attendance'},{id:'outstanding',label:'Outstanding'},{id:'vendors',label:'Contractors & Vendors'},{id:'setup',label:'Setup'}],
     get tabs(){ return this.mode==='wages' ? this.wageTabs : this.mgmtTabs; },
     setMode(m){ this.mode=m; this.tab = (m==='wages' ? 'payrun' : 'board'); },
     tab:'', sites:[], canEdit:false, showClosed:false,
@@ -1520,6 +1580,7 @@ function siteWorks(){
     billsList:[], conSite:0, cbDrawer:false, cbForm:{lines:[]}, cbSites:[], cbVendors:[], billUnits:['Nos','Days','Hours','Sqm','Sqft','RM','MT','Kg','Cum','LS'], cbView:null,
     prWeek:'', prRows:[], prTotals:{recommended:0,approved:0,balance:0}, prRuns:[], prSaving:false,
     osList:[],
+    mpSite:0, mpVendor:0, mpMonth:'', mpRows:[], mpTotals:{days:0,mandays:0,hours:0}, mpForm:{},
     vtypeLabel(t){ const m=Object.fromEntries(this.vendorTypes); return m[t]||t; },
     get cbGross(){ let s=0; (this.cbForm.lines||[]).forEach(l=>{ s+=(Number(l.qty)||0)*(Number(l.rate)||0); }); return Math.round(s*100)/100; },
     get cbTds(){ return Math.round(this.cbGross*(Number(this.cbForm.tds_pct)||0))/100; },
@@ -1581,6 +1642,7 @@ function siteWorks(){
       if(v==='bills'){ this.loadConBills(); return; }
       if(v==='payrun'){ if(!this.prWeek) this.prWeek=this.today(); this.loadPayRun(); this.loadPrHistory(); return; }
       if(v==='outstanding'){ this.loadOutstanding(); return; }
+      if(v==='attn'){ if(!this.mpMonth) this.mpMonth=this.today().slice(0,7); if(!this.vendorsList.length) this.loadVendors(); this.loadManpower(); return; }
       if(v==='board'){ if(!this.boardSite){ const s=this.sites.find(x=>x.status!=='closed')||this.sites[0]; if(s) this.boardSite=s.id; } this.loadBoard(); return; }
       if(v==='labreg'){ if(!this.labregSite){ const s=this.sites.find(x=>x.status!=='closed')||this.sites[0]; if(s) this.labregSite=s.id; } this.loadLabReg(); return; }
       if(v==='allsites'){ if(!this.allDate) this.allDate=this.today(); this.loadAllSites(); return; }
@@ -1837,6 +1899,26 @@ function siteWorks(){
       this.osList=(await r.json()).bills;
     },
     get osTotal(){ return this.osList.reduce((t,b)=>t+(Number(b.balance)||0),0); },
+    // attendance / manpower log
+    newMpForm(){ return {mdate:this.today(),manpower:null,in_time:'9am',out_time:'6pm',hrs_per_head:8,remark:''}; },
+    async loadManpower(){
+      if(!this.mpSite){ this.mpRows=[]; this.mpTotals={days:0,mandays:0,hours:0}; return; }
+      let q='?site='+this.mpSite+'&month='+this.mpMonth; if(this.mpVendor) q+='&vendor='+this.mpVendor;
+      const r=await fetch('/projects/api/manpower'+q); if(!r.ok) return;
+      const d=await r.json(); this.mpRows=d.rows; this.mpTotals=d.totals; this.canEdit=d.can_edit;
+      if(!this.mpForm.mdate) this.mpForm=this.newMpForm();
+    },
+    get mpFormTotal(){ return (Number(this.mpForm.manpower)||0)*(Number(this.mpForm.hrs_per_head)||0); },
+    async saveMp(){
+      if(!this.mpSite){ this.say('Select a site','error'); return; }
+      if(!this.mpForm.manpower){ this.say('Enter manpower','error'); return; }
+      const body={...this.mpForm,site_id:this.mpSite,vendor_id:this.mpVendor||null};
+      const r=await fetch('/projects/api/manpower',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+      if(!r.ok){ const d=await r.json().catch(()=>({})); this.say(d.detail||'Failed','error'); return; }
+      this.mpForm=this.newMpForm(); await this.loadManpower(); this.say('Saved');
+    },
+    editMp(m){ this.mpForm={mdate:m.mdate,manpower:m.manpower,in_time:m.in_time,out_time:m.out_time,hrs_per_head:m.hrs_per_head,remark:m.remark}; if(m.vendor_id) this.mpVendor=m.vendor_id; },
+    async delMp(m){ if(!confirm('Delete '+m.mdate+'?')) return; const r=await fetch('/projects/api/manpower/'+m.id,{method:'DELETE'}); if(r.ok) await this.loadManpower(); },
     // ----- site board / labour register / all sites -----
     async loadBoard(){
       if(!this.boardSite){ this.board=null; return; }

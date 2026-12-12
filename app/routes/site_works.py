@@ -20,7 +20,7 @@ from datetime import date as _date
 from ..models import (Employee, PWSite, PWBoqItem, PWJmr, PWMeasurement,
                       PWBill, PWBillLine, PWGang, PWWorker, PWAttendance,
                       PWAdvance, PWPayRun, PWConfig, PWDpr, PWChk,
-                      PWVendor, PWConBill, PWPayApproval)
+                      PWVendor, PWConBill, PWPayApproval, PWManpower)
 
 router = APIRouter(prefix="/projects", tags=["site-works"])
 log = logging.getLogger("site_works")
@@ -36,7 +36,7 @@ def _ensure():
         return
     for m in (PWSite, PWBoqItem, PWJmr, PWMeasurement, PWBill, PWBillLine,
               PWGang, PWWorker, PWAttendance, PWAdvance, PWPayRun,
-              PWConfig, PWDpr, PWChk, PWVendor, PWConBill, PWPayApproval):
+              PWConfig, PWDpr, PWChk, PWVendor, PWConBill, PWPayApproval, PWManpower):
         try:
             m.__table__.create(bind=engine, checkfirst=True)
         except Exception as e:  # pragma: no cover
@@ -2355,3 +2355,84 @@ def api_seed_dec_apply(user: Employee = Depends(get_current_user),
                     rec.status = "closed"
     db.commit()
     return {"ok": True, **res}
+
+
+# ==================================================================== #
+#  DAILY MANPOWER LOG (attendance, NMR-style) — head count per day     #
+# ==================================================================== #
+
+def _mp_json(m: PWManpower, vendors=None) -> dict:
+    return {"id": m.id, "site_id": m.site_id, "vendor_id": m.vendor_id or 0,
+            "vendor": (vendors or {}).get(m.vendor_id, "") if m.vendor_id else "",
+            "mdate": m.mdate.isoformat(), "manpower": m.manpower or 0,
+            "in_time": m.in_time or "", "out_time": m.out_time or "",
+            "hrs_per_head": (m.hrs_per_head if m.hrs_per_head is not None else 8),
+            "total_hrs": m.total_hrs or 0, "remark": m.remark or ""}
+
+
+@router.get("/api/manpower")
+def api_manpower(site: int | None = None, vendor: int | None = None, month: str | None = None,
+                 user: Employee = Depends(get_current_user), db: Session = Depends(get_db)):
+    _guard(db, user); _ensure()
+    q = db.query(PWManpower)
+    if site:
+        q = q.filter(PWManpower.site_id == site)
+    if vendor:
+        q = q.filter(PWManpower.vendor_id == vendor)
+    if month:  # YYYY-MM
+        try:
+            y, mo = month.split("-")[:2]
+            from datetime import timedelta
+            start = _date(int(y), int(mo), 1)
+            end = (start.replace(day=28) + timedelta(days=10)).replace(day=1)
+            q = q.filter(PWManpower.mdate >= start, PWManpower.mdate < end)
+        except Exception:
+            pass
+    rows = q.order_by(PWManpower.mdate).all()
+    vendors = {v.id: v.name for v in db.query(PWVendor).all()}
+    out = [_mp_json(m, vendors) for m in rows]
+    tot = {"days": len(out), "mandays": _r2(sum(r["manpower"] for r in out)),
+           "hours": _r2(sum(r["total_hrs"] for r in out))}
+    return {"rows": out, "totals": tot, "can_edit": _can_edit(db, user)}
+
+
+@router.post("/api/manpower")
+async def api_manpower_save(request: Request, user: Employee = Depends(get_current_user),
+                            db: Session = Depends(get_db)):
+    _guard(db, user); _ensure()
+    if not _can_edit(db, user):
+        raise HTTPException(status_code=403, detail="Read-only access")
+    b = await request.json()
+    sid = b.get("site_id")
+    if not sid:
+        raise HTTPException(status_code=400, detail="Site is required")
+    d = _parse_date(b.get("mdate"))
+    vid = b.get("vendor_id") or None
+    vid = int(vid) if vid else None
+    rec = db.query(PWManpower).filter(PWManpower.site_id == int(sid),
+                                      PWManpower.vendor_id == vid,
+                                      PWManpower.mdate == d).first()
+    if not rec:
+        rec = PWManpower(site_id=int(sid), vendor_id=vid, mdate=d)
+        db.add(rec)
+    rec.manpower = _num(b.get("manpower"), 0)
+    rec.in_time = (b.get("in_time") or "").strip()[:20]
+    rec.out_time = (b.get("out_time") or "").strip()[:20]
+    rec.hrs_per_head = _num(b.get("hrs_per_head"), 8)
+    th = b.get("total_hrs")
+    rec.total_hrs = _num(th, rec.manpower * rec.hrs_per_head) if th not in (None, "") else _r2(rec.manpower * rec.hrs_per_head)
+    rec.remark = (b.get("remark") or "").strip()[:200]
+    db.commit()
+    return {"ok": True, "id": rec.id}
+
+
+@router.delete("/api/manpower/{mid}")
+def api_manpower_delete(mid: int, user: Employee = Depends(get_current_user),
+                        db: Session = Depends(get_db)):
+    _guard(db, user); _ensure()
+    if not _can_edit(db, user):
+        raise HTTPException(status_code=403, detail="Read-only access")
+    m = db.query(PWManpower).filter(PWManpower.id == mid).first()
+    if m:
+        db.delete(m); db.commit()
+    return {"ok": True}

@@ -2079,3 +2079,22 @@ class PWPayApproval(Base):
     reason = Column(String(400))
     created_at = Column(DateTime, default=datetime.utcnow)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+
+class PWManpower(Base):
+    """Daily manpower / attendance log (NMR-style) — per site + contractor + date.
+    No individual worker names (the site workbooks track head-count, not names)."""
+    __tablename__ = "pw_manpower"
+    __table_args__ = (UniqueConstraint("site_id", "vendor_id", "mdate",
+                                       name="uq_pw_manpower_site_vendor_date"),)
+    id = Column(Integer, primary_key=True)
+    site_id = Column(Integer, ForeignKey("pw_sites.id"), index=True, nullable=False)
+    vendor_id = Column(Integer, ForeignKey("pw_vendors.id"), index=True, nullable=True)
+    mdate = Column(Date, index=True, nullable=False)
+    manpower = Column(Float, default=0)       # head count that day
+    in_time = Column(String(20))
+    out_time = Column(String(20))
+    hrs_per_head = Column(Float, default=8)
+    total_hrs = Column(Float, default=0)      # manpower * hrs_per_head (auto if blank)
+    remark = Column(String(200))
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
