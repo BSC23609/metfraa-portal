@@ -730,6 +730,77 @@
     </div>
   </div>
 
+  <!-- ============ MOBILISATION ============ -->
+  <div x-show="tab === 'mob'">
+    <div class="flex flex-wrap items-center gap-3 mb-5">
+      <select x-model.number="mobSite" @change="loadChk()" class="rounded-lg border-metfraa-gray-300 text-sm font-semibold">
+        <option value="0">— Select a site —</option>
+        <template x-for="s in sites" :key="s.id"><option :value="s.id" x-text="s.name + (s.status==='closed'?' (closed)':'')"></option></template>
+      </select>
+      <div class="flex-1"></div>
+      <template x-if="mobSite && canEdit">
+        <div class="flex gap-2">
+          <button @click="addStdChk()" class="px-3 py-2 rounded-lg border border-metfraa-gray-300 text-sm font-semibold">Add standard list</button>
+          <button @click="openChk(null)" class="px-3 py-2 rounded-lg bg-metfraa-blue text-white text-sm font-bold">+ Add item</button>
+        </div>
+      </template>
+    </div>
+    <template x-if="!mobSite"><p class="text-sm text-metfraa-gray-500">Select a site to manage its start-up checklist.</p></template>
+    <template x-if="mobSite && !chk.length"><p class="text-sm text-metfraa-gray-500">Nothing listed yet. <b>Add standard list</b> drops in the usual licences, bank guarantees, insurances and client submittals for an industrial site — edit from there.</p></template>
+
+    <div x-show="mobSite && chk.length">
+      <div class="grid grid-cols-3 gap-3 mb-5">
+        <div class="bg-white rounded-xl border border-metfraa-gray-200 p-4"><div class="text-xs text-metfraa-gray-500">Still open</div><div class="text-2xl font-bold text-metfraa-ink" x-text="chkOpen"></div><div class="text-xs text-metfraa-gray-400" x-text="'of '+chkTotal+' items'"></div></div>
+        <div class="bg-white rounded-xl border border-metfraa-gray-200 p-4"><div class="text-xs text-metfraa-gray-500">Blocking start</div><div class="text-2xl font-bold" :class="chkCrit?'text-red-600':'text-metfraa-ink'" x-text="chkCrit"></div><div class="text-xs text-metfraa-gray-400" x-text="chkCrit?'cannot mobilise until closed':'nothing blocking'"></div></div>
+        <div class="bg-white rounded-xl border border-metfraa-gray-200 p-4"><div class="text-xs text-metfraa-gray-500">Closed</div><div class="text-2xl font-bold text-metfraa-ink" x-text="chkDone"></div><div class="text-xs text-metfraa-gray-400" x-text="chkPct+'% complete'"></div></div>
+      </div>
+      <div class="w-full h-2 rounded-full bg-metfraa-gray-100 mb-6 overflow-hidden"><div class="h-full bg-metfraa-blue" :style="'width:'+chkPct+'%'"></div></div>
+
+      <template x-for="cat in chkCats" :key="cat">
+        <div x-show="chkByCat[cat] && chkByCat[cat].length" class="mb-5">
+          <div class="font-bold text-metfraa-ink mb-2" x-text="cat"></div>
+          <div class="bg-white rounded-xl border border-metfraa-gray-200 divide-y divide-metfraa-gray-100">
+            <template x-for="c in (chkByCat[cat]||[])" :key="c.id">
+              <div class="p-3 flex flex-wrap items-start gap-3">
+                <div class="flex-1 min-w-[200px]">
+                  <div class="font-semibold text-metfraa-ink text-sm"><span x-show="c.critical" class="inline-block px-1.5 py-0.5 rounded bg-red-100 text-red-700 text-[10px] font-bold mr-2 align-middle">blocks start</span><span x-text="c.title"></span></div>
+                  <div x-show="c.detail" class="text-xs text-metfraa-gray-500 mt-0.5" x-text="c.detail"></div>
+                  <div class="text-xs text-metfraa-gray-400 mt-0.5"><span x-show="c.owner" x-text="'With: '+c.owner"></span><span x-show="c.due" x-text="(c.owner?' · ':'')+'By '+c.due"></span><span x-show="c.ref" x-text="' · Ref: '+c.ref"></span></div>
+                </div>
+                <div class="flex gap-1">
+                  <template x-for="s in chkStates" :key="s[0]">
+                    <button @click="setChkStatus(c,s[0])" :disabled="!canEdit" :class="chkStateCls(c,s[0])" class="px-2 h-7 rounded text-xs font-bold" x-text="chkStatusLabel(s[0])"></button>
+                  </template>
+                  <button x-show="canEdit" @click="openChk(c)" class="px-2 h-7 rounded text-xs text-metfraa-blue font-bold">✎</button>
+                </div>
+              </div>
+            </template>
+          </div>
+        </div>
+      </template>
+    </div>
+  </div>
+
+  <!-- Mobilisation item drawer -->
+  <div x-show="chkDrawer" x-cloak class="fixed inset-0 z-50 flex justify-end" @keydown.escape.window="chkDrawer=false">
+    <div class="absolute inset-0 bg-black/30" @click="chkDrawer=false"></div>
+    <div class="relative bg-white w-full max-w-md h-full overflow-y-auto p-6 space-y-3">
+      <div class="flex items-center justify-between"><h3 class="font-bold text-metfraa-ink" x-text="chkForm.id?'Edit item':'Add item'"></h3><button @click="chkDrawer=false" class="text-metfraa-gray-400">✕</button></div>
+      <div><label class="text-xs text-metfraa-gray-500 block mb-1">Item *</label><input x-model="chkForm.title" class="w-full rounded-lg border-metfraa-gray-300 text-sm"></div>
+      <div><label class="text-xs text-metfraa-gray-500 block mb-1">Detail</label><textarea x-model="chkForm.detail" rows="3" class="w-full rounded-lg border-metfraa-gray-300 text-sm"></textarea></div>
+      <div><label class="text-xs text-metfraa-gray-500 block mb-1">Category</label><select x-model="chkForm.category" class="w-full rounded-lg border-metfraa-gray-300 text-sm"><template x-for="c in chkCats" :key="c"><option x-text="c"></option></template></select></div>
+      <div class="grid grid-cols-2 gap-2">
+        <div><label class="text-xs text-metfraa-gray-500 block mb-1">With whom</label><input x-model="chkForm.owner" placeholder="office / site / bank / client" class="w-full rounded-lg border-metfraa-gray-300 text-sm"></div>
+        <div><label class="text-xs text-metfraa-gray-500 block mb-1">By when</label><input type="date" x-model="chkForm.due" class="w-full rounded-lg border-metfraa-gray-300 text-sm"></div>
+      </div>
+      <div><label class="text-xs text-metfraa-gray-500 block mb-1">Clause / reference in the PO</label><input x-model="chkForm.ref" class="w-full rounded-lg border-metfraa-gray-300 text-sm"></div>
+      <div><label class="text-xs text-metfraa-gray-500 block mb-1">Status</label><select x-model="chkForm.status" class="w-full rounded-lg border-metfraa-gray-300 text-sm"><template x-for="s in chkStates" :key="s[0]"><option :value="s[0]" x-text="s[1]"></option></template></select></div>
+      <label class="flex items-center gap-2 text-sm text-metfraa-gray-700"><input type="checkbox" x-model="chkForm.critical" class="rounded border-metfraa-gray-300"> Blocks mobilisation — site cannot start until closed</label>
+      <button @click="saveChk()" class="w-full py-2.5 rounded-lg bg-metfraa-blue text-white text-sm font-bold">Save</button>
+      <button x-show="chkForm.id" @click="delChk()" class="w-full py-2 rounded-lg border border-red-200 text-red-600 text-sm font-semibold">Delete item</button>
+    </div>
+  </div>
+
   <!-- ============ SETUP ============ -->
   <div x-show="tab === 'setup'" class="space-y-6 max-w-3xl">
     <!-- Firm details -->
@@ -919,7 +990,7 @@
 function siteWorks(){
   return {
     mode:'mgmt',
-    mgmtTabs:[{id:'meas',label:'Measurements'},{id:'jmr',label:'JMR'},{id:'bills',label:'RA Bills'},{id:'boq',label:'BOQ & Rates'},{id:'sites',label:'Sites'},{id:'setup',label:'Setup'}],
+    mgmtTabs:[{id:'mob',label:'Mobilisation'},{id:'meas',label:'Measurements'},{id:'jmr',label:'JMR'},{id:'bills',label:'RA Bills'},{id:'boq',label:'BOQ & Rates'},{id:'sites',label:'Sites'},{id:'setup',label:'Setup'}],
     wageTabs:[{id:'att',label:'Attendance'},{id:'pay',label:'Weekly Pay'},{id:'labour',label:'Labour master'},{id:'adv',label:'Advances'},{id:'setup',label:'Setup'}],
     get tabs(){ return this.mode==='wages' ? this.wageTabs : this.mgmtTabs; },
     setMode(m){ this.mode=m; this.tab = (m==='wages' ? 'att' : 'sites'); },
@@ -939,6 +1010,11 @@ function siteWorks(){
     cfg:{company_name:'',company_address:'',gstin:'',pan:'',pf_pct:12,esi_pct:0.75}, cfgTrades:'', cfgMachines:'', cfgRates:{trades:{},machines:{},ot_rate:0,ot_bill:0}, cfgTradeList:[], cfgMachineList:[], cfgLoaded:false,
     // per-site rates drawer
     ratesDrawer:false, ratesSite:0, ratesOwn:false, ratesData:{trades:{},machines:{},ot_rate:0,ot_bill:0}, ratesTradeList:[], ratesMachineList:[],
+    // ----- mobilisation -----
+    mobSite:0, chk:[], chkCats:[], chkStates:[['pending','To do'],['doing','In progress'],['done','Done'],['na','Not applicable']], chkOpen:0, chkCrit:0, chkDone:0, chkTotal:0, chkDrawer:false, chkForm:{},
+    get chkByCat(){ const g={}; this.chk.forEach(c=>{ (g[c.category||'Other']=g[c.category||'Other']||[]).push(c); }); return g; },
+    get chkPct(){ return this.chkTotal?Math.round(this.chkDone/this.chkTotal*100):0; },
+    chkStateCls(c,s){ if(c.status!==s) return 'bg-metfraa-gray-100 text-metfraa-gray-600'; return s==='done'?'bg-green-600 text-white':s==='doing'?'bg-amber-500 text-white':s==='na'?'bg-metfraa-gray-400 text-white':'bg-metfraa-blue text-white'; },
     get attMandays(){ return this.attRows.reduce((t,r)=>t+(r.status==='P'?1:r.status==='H'?0.5:0),0); },
     get attOt(){ return this.attRows.reduce((t,r)=>t+(Number(r.ot_hours)||0),0); },
     get activeWorkers(){ return this.workers.filter(w=>w.active); },
@@ -962,6 +1038,7 @@ function siteWorks(){
     },
     onTab(v){
       if(v==='setup'){ this.loadConfig(); return; }
+      if(v==='mob'){ if(!this.mobSite){ const s=this.sites.find(x=>x.status!=='closed')||this.sites[0]; if(s) this.mobSite=s.id; } this.loadChk(); return; }
       if(['labour','att','pay','adv'].includes(v)){
         if(!this.paySite){ const s=this.sites.find(x=>x.status!=='closed')||this.sites[0]; if(s){ this.paySite=s.id; return; } }
         this.onPaySite();
@@ -1117,6 +1194,32 @@ function siteWorks(){
       if(!r.ok){ const d=await r.json().catch(()=>({})); this.say(d.detail||'Failed','error'); return; }
       this.ratesDrawer=false; this.say('Rates saved');
     },
+    // ----- mobilisation -----
+    async loadChk(){
+      if(!this.mobSite){ this.chk=[]; return; }
+      const r = await fetch('/projects/api/sites/'+this.mobSite+'/chk');
+      if(r.ok){ const d=await r.json(); this.chk=d.items; this.chkCats=d.cats; this.chkStates=d.states; this.chkOpen=d.open; this.chkCrit=d.critical; this.chkDone=d.done; this.chkTotal=d.total; this.canEdit=d.can_edit; }
+    },
+    async setChkStatus(c,s){ if(!this.canEdit) return; c.status=s; await fetch('/projects/api/sites/'+this.mobSite+'/chk/'+c.id+'/status',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({status:s})}); await this.loadChk(); },
+    openChk(c){ this.chkForm = c ? {...c} : {title:'',detail:'',category:'Bank guarantees & insurance',owner:'',due:'',ref:'',critical:false,status:'pending'}; this.chkDrawer=true; },
+    async saveChk(){
+      if(!this.chkForm.title||!this.chkForm.title.trim()){ this.say('Item is required','error'); return; }
+      const r = await fetch('/projects/api/sites/'+this.mobSite+'/chk',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(this.chkForm)});
+      if(!r.ok){ const d=await r.json().catch(()=>({})); this.say(d.detail||'Failed','error'); return; }
+      this.chkDrawer=false; await this.loadChk(); this.say('Saved');
+    },
+    async delChk(){
+      if(!confirm('Delete this item?')) return;
+      const r = await fetch('/projects/api/chk/'+this.chkForm.id,{method:'DELETE'});
+      if(!r.ok){ this.say('Failed','error'); return; }
+      this.chkDrawer=false; await this.loadChk();
+    },
+    async addStdChk(){
+      const r = await fetch('/projects/api/sites/'+this.mobSite+'/chk/standard',{method:'POST'});
+      if(!r.ok){ const d=await r.json().catch(()=>({})); this.say(d.detail||'Failed','error'); return; }
+      const d=await r.json(); await this.loadChk(); this.say(d.added+' standard items added');
+    },
+    chkStatusLabel(s){ const m={pending:'To do',doing:'Doing',done:'Done',na:'N/A'}; return m[s]||s; },
     async loadSites(){
       const r = await fetch('/projects/api/sites?include_closed='+(this.showClosed?1:0));
       if(r.ok){ const d=await r.json(); this.sites=d.sites; this.canEdit=d.can_edit; }

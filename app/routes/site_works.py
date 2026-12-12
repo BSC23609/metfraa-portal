@@ -1403,3 +1403,163 @@ async def api_site_rates_save(sid: int, request: Request,
         s.rates_json = _json.dumps(_clean_rates(b.get("rates") or {}))
     db.commit()
     return {"ok": True}
+
+
+# ==================================================================== #
+#  MOBILISATION — before-the-site-starts checklist                      #
+# ==================================================================== #
+
+CHK_CATS = ["Bank guarantees & insurance", "Statutory & labour",
+            "Client submittals & passes", "Site setup & free issue",
+            "Technical & quality", "Commercial to clarify"]
+CHK_STATES = [["pending", "To do"], ["doing", "In progress"],
+              ["done", "Done"], ["na", "Not applicable"]]
+
+# [category, title, detail, critical]
+STD_CHECKLIST = [
+    ["Bank guarantees & insurance", "Advance bank guarantee (ABG)", "In the client's standard format, for the advance amount and valid beyond the advance recovery period. The advance cannot be drawn without it.", True],
+    ["Bank guarantees & insurance", "Performance bank guarantee", "Confirm whether one is required, for what value and till what date.", True],
+    ["Bank guarantees & insurance", "Workmen's compensation / Group personal accident cover", "Every worker on site, including sub-contractor labour.", True],
+    ["Bank guarantees & insurance", "Contractor's plant & machinery insurance", "All owned and hired machinery deployed at site.", False],
+    ["Bank guarantees & insurance", "Comprehensive general liability insurance", "Third-party injury and property damage.", False],
+    ["Bank guarantees & insurance", "Vehicle insurance", "Every vehicle entering the plant.", False],
+    ["Bank guarantees & insurance", "Professional indemnity insurance", "Where the contract calls for it.", False],
+    ["Statutory & labour", "Labour licence under CLRA", "Needed where 20 or more contract workers are deployed. Apply with the client's Form V.", True],
+    ["Statutory & labour", "EPF and ESI registration and monthly compliance", "Codes, monthly challans and the worker-wise record.", True],
+    ["Statutory & labour", "BOCW registration / cess position", "Confirm in writing who pays the cess and who registers the establishment.", False],
+    ["Statutory & labour", "GST registration in the state of supply", "Place of supply for works contract is where the property is situated.", True],
+    ["Statutory & labour", "Lower TDS deduction certificate", "If you hold one, give it before the first payment - it cannot be applied retrospectively.", False],
+    ["Client submittals & passes", "Police verification of all personnel", "Antecedent, character and conduct, with the reports copied to the client.", True],
+    ["Client submittals & passes", "ID and residence proof for every worker", "For gate passes. Collect before mobilising, not after.", True],
+    ["Client submittals & passes", "Gate passes for men, vehicles and machinery", "Apply with the full list; allow time for issue.", True],
+    ["Client submittals & passes", "Safety induction and PPE for all personnel", "No one enters without it.", True],
+    ["Client submittals & passes", "Appoint the site representative in writing", "The contract requires a named representative to supervise the works.", False],
+    ["Client submittals & passes", "Agree the progress report and attendance formats", "Daily attendance and the periodic progress report the client expects.", False],
+    ["Site setup & free issue", "Space allocation from the client", "Site office, store, laboratory, stacking yard, shuttering yard, rebar yard - get it marked on a plan.", False],
+    ["Site setup & free issue", "Water and power connection point", "Confirm the single point and make the onward arrangement.", False],
+    ["Site setup & free issue", "Barricading and safety signage plan", "Open pits, excavation edges and the working area.", False],
+    ["Technical & quality", "IFC drawings received", "Measurement is paid against IFC drawings only. Nothing starts without them.", True],
+    ["Technical & quality", "Joint measurement of existing works before starting", "Record demolition and existing material quantities jointly - it cannot be done afterwards.", True],
+    ["Technical & quality", "Concrete mix design approved", "Every grade in the BOQ, approved by the Engineer-in-charge before casting.", True],
+    ["Technical & quality", "NABL lab identified and material MTCs", "Cement, sand, aggregate, steel. Approved makes only.", False],
+    ["Technical & quality", "Royalty papers for supplied material", "Rubble, sand and fill material where the contract requires them.", False],
+    ["Commercial to clarify", "Extra item rate basis agreed in writing", "Settle the formula before the first extra item arises, not after.", False],
+    ["Commercial to clarify", "Invoice submission route confirmed", "Portal, invoice numbering, markings and the backup documents each invoice needs.", False],
+]
+
+
+def _chk_json(c: PWChk) -> dict:
+    return {"id": c.id, "sr": c.sr or 0, "title": c.title or "", "detail": c.detail or "",
+            "category": c.category or "Other", "owner": c.owner or "",
+            "due": c.due.isoformat() if c.due else "", "ref": c.ref or "",
+            "critical": bool(c.critical), "status": c.status or "pending"}
+
+
+def _chk_sorted(rows):
+    def key(c):
+        cat = c.category or "Other"
+        ci = CHK_CATS.index(cat) if cat in CHK_CATS else 99
+        return (ci, c.sr or 0)
+    return sorted(rows, key=key)
+
+
+@router.get("/api/sites/{sid}/chk")
+def api_chk(sid: int, user: Employee = Depends(get_current_user),
+            db: Session = Depends(get_db)):
+    _guard(db, user); _ensure()
+    rows = _chk_sorted(db.query(PWChk).filter(PWChk.site_id == sid).all())
+    open_n = sum(1 for c in rows if c.status not in ("done", "na"))
+    crit = sum(1 for c in rows if c.status not in ("done", "na") and c.critical)
+    done = sum(1 for c in rows if c.status in ("done", "na"))
+    return {"items": [_chk_json(c) for c in rows], "cats": CHK_CATS, "states": CHK_STATES,
+            "open": open_n, "critical": crit, "done": done, "total": len(rows),
+            "can_edit": _can_edit(db, user)}
+
+
+@router.post("/api/sites/{sid}/chk")
+async def api_chk_save(sid: int, request: Request,
+                       user: Employee = Depends(get_current_user),
+                       db: Session = Depends(get_db)):
+    _guard(db, user); _ensure()
+    if not _can_edit(db, user):
+        raise HTTPException(status_code=403, detail="Read-only access")
+    b = await request.json()
+    title = (b.get("title") or "").strip()
+    if not title:
+        raise HTTPException(status_code=400, detail="Item is required")
+    cid = b.get("id")
+    c = db.query(PWChk).filter(PWChk.id == cid, PWChk.site_id == sid).first() if cid else None
+    if not c:
+        c = PWChk(site_id=sid)
+        db.add(c)
+    c.title = title[:200]
+    c.detail = (b.get("detail") or "").strip()
+    cat = b.get("category") or "Other"
+    c.category = cat if cat in CHK_CATS else "Other"
+    c.owner = (b.get("owner") or "").strip()
+    c.due = _pdate_opt(b.get("due"))
+    c.ref = (b.get("ref") or "").strip()
+    c.critical = bool(b.get("critical"))
+    st = b.get("status") or "pending"
+    c.status = st if st in ("pending", "doing", "done", "na") else "pending"
+    try:
+        c.sr = int(b.get("sr"))
+    except (TypeError, ValueError):
+        if c.sr is None:
+            c.sr = (db.query(PWChk).filter(PWChk.site_id == sid).count() + 1) * 10
+    db.commit()
+    return {"ok": True, "id": c.id}
+
+
+@router.post("/api/sites/{sid}/chk/{cid}/status")
+async def api_chk_status(sid: int, cid: int, request: Request,
+                         user: Employee = Depends(get_current_user),
+                         db: Session = Depends(get_db)):
+    _guard(db, user); _ensure()
+    if not _can_edit(db, user):
+        raise HTTPException(status_code=403, detail="Read-only access")
+    b = await request.json()
+    st = b.get("status")
+    if st not in ("pending", "doing", "done", "na"):
+        raise HTTPException(status_code=400, detail="Bad status")
+    c = db.query(PWChk).filter(PWChk.id == cid, PWChk.site_id == sid).first()
+    if not c:
+        raise HTTPException(status_code=404, detail="Not found")
+    c.status = st
+    db.commit()
+    return {"ok": True}
+
+
+@router.delete("/api/chk/{cid}")
+def api_chk_delete(cid: int, user: Employee = Depends(get_current_user),
+                   db: Session = Depends(get_db)):
+    _guard(db, user); _ensure()
+    if not _can_edit(db, user):
+        raise HTTPException(status_code=403, detail="Read-only access")
+    c = db.query(PWChk).filter(PWChk.id == cid).first()
+    if not c:
+        raise HTTPException(status_code=404, detail="Not found")
+    db.delete(c)
+    db.commit()
+    return {"ok": True}
+
+
+@router.post("/api/sites/{sid}/chk/standard")
+def api_chk_standard(sid: int, user: Employee = Depends(get_current_user),
+                     db: Session = Depends(get_db)):
+    _guard(db, user); _ensure()
+    if not _can_edit(db, user):
+        raise HTTPException(status_code=403, detail="Read-only access")
+    have = {(c.title or "").strip().lower()
+            for c in db.query(PWChk).filter(PWChk.site_id == sid).all()}
+    n = 0
+    sr = (db.query(PWChk).filter(PWChk.site_id == sid).count() + 1) * 10
+    for cat, title, detail, critical in STD_CHECKLIST:
+        if title.strip().lower() in have:
+            continue
+        db.add(PWChk(site_id=sid, sr=sr, title=title, detail=detail, category=cat,
+                     critical=critical, status="pending"))
+        sr += 10
+        n += 1
+    db.commit()
+    return {"ok": True, "added": n}
