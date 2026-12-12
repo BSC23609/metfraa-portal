@@ -1975,6 +1975,7 @@ class PWConfig(Base):
     pf_pct = Column(Float, default=12)
     esi_pct = Column(Float, default=0.75)
     rates_json = Column(Text)    # default rates {"trades":{},"machines":{},"ot_rate":,"ot_bill":}
+    show_peb = Column(Boolean, default=True)   # PM — PEB tile on the ops landing
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 
 

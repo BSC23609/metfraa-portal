@@ -8,16 +8,6 @@
       "destination": "/api/index"
     }
   ],
-  "crons": [
-    {
-      "path": "/cron/missed-day",
-      "schedule": "30 4 * * *"
-    },
-    {
-      "path": "/cron/daily-task-report",
-      "schedule": "35 4 * * *"
-    }
-  ],
   "headers": [
     {
       "source": "/ehs/(css|js|img)/(.*)",

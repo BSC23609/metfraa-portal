@@ -69,7 +69,20 @@ def page(request: Request, user: Employee = Depends(get_current_user),
          db: Session = Depends(get_db)):
     _guard(db, user)
     _ensure()
-    return templates.TemplateResponse(request, "site_works.html", {"user": user})
+    cfg = _get_config(db)
+    return templates.TemplateResponse(request, "site_works.html",
+                                      {"user": user, "wages_only": False,
+                                       "show_peb": bool(cfg.show_peb) if cfg.show_peb is not None else True})
+
+
+@router.get("/wages", response_class=HTMLResponse)
+def page_wages(request: Request, user: Employee = Depends(get_current_user),
+               db: Session = Depends(get_db)):
+    """Daily Wages as its own top-level screen (linked from the portal home)."""
+    _guard(db, user)
+    _ensure()
+    return templates.TemplateResponse(request, "site_works.html",
+                                      {"user": user, "wages_only": True, "show_peb": True})
 
 
 # --------------------------------------------------------------- sites
@@ -1317,7 +1330,8 @@ def _config_json(db) -> dict:
             "trades": _cfg_trades(db), "machines": _cfg_machines(db),
             "pf_pct": (c.pf_pct if c.pf_pct is not None else 12),
             "esi_pct": (c.esi_pct if c.esi_pct is not None else 0.75),
-            "rates": _default_rates(db)}
+            "rates": _default_rates(db),
+            "show_peb": (bool(c.show_peb) if c.show_peb is not None else True)}
 
 
 @router.get("/api/config")
@@ -1355,6 +1369,8 @@ async def api_config_save(request: Request, user: Employee = Depends(get_current
         c.esi_pct = _num(b.get("esi_pct"), 0.75)
     elif section == "rates":
         c.rates_json = _json.dumps(_clean_rates(b.get("rates") or {}))
+    elif section == "modules":
+        c.show_peb = bool(b.get("show_peb"))
     else:
         raise HTTPException(status_code=400, detail="Unknown section")
     db.commit()
