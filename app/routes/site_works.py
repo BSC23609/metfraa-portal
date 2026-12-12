@@ -18,7 +18,8 @@ from ..database import get_db, engine
 from ..deps import get_current_user
 from datetime import date as _date
 from ..models import (Employee, PWSite, PWBoqItem, PWJmr, PWMeasurement,
-                      PWBill, PWBillLine)
+                      PWBill, PWBillLine, PWGang, PWWorker, PWAttendance,
+                      PWAdvance, PWPayRun)
 
 router = APIRouter(prefix="/projects", tags=["site-works"])
 log = logging.getLogger("site_works")
@@ -32,7 +33,8 @@ def _ensure():
     global _ENSURED
     if _ENSURED:
         return
-    for m in (PWSite, PWBoqItem, PWJmr, PWMeasurement, PWBill, PWBillLine):
+    for m in (PWSite, PWBoqItem, PWJmr, PWMeasurement, PWBill, PWBillLine,
+              PWGang, PWWorker, PWAttendance, PWAdvance, PWPayRun):
         try:
             m.__table__.create(bind=engine, checkfirst=True)
         except Exception as e:  # pragma: no cover
@@ -686,3 +688,519 @@ def api_po_download(sid: int, user: Employee = Depends(get_current_user),
     fn = s.po_filename or "po.pdf"
     return Response(content=bytes(s.po_content), media_type="application/pdf",
                     headers={"Content-Disposition": f'inline; filename="{fn}"'})
+
+
+# ==================================================================== #
+#  PAYROLL (daily wages): teams, workers, attendance, advances, pay    #
+#  Week runs Saturday -> Friday, faithful to the Site Works artifact.  #
+# ==================================================================== #
+
+ADV_TYPES = ["advance", "mess", "tools", "fine", "other"]
+ADV_LABELS = {"advance": "Cash advance", "mess": "Mess / ration / stay",
+              "tools": "Tools / damage", "fine": "Fine / penalty", "other": "Other"}
+DEFAULT_PF_PCT = 12.0
+DEFAULT_ESI_PCT = 0.75
+
+
+def _r2(x):
+    return round(float(x or 0) + 0.0, 2)
+
+
+def _r3(x):
+    return round(float(x or 0) + 0.0, 3)
+
+
+def _pdate_opt(sv):
+    if not sv:
+        return None
+    try:
+        return datetime.strptime(str(sv)[:10], "%Y-%m-%d").date()
+    except ValueError:
+        return None
+
+
+def _week_start(d):
+    """Saturday that begins the pay week containing date d."""
+    diff = (d.weekday() - 5) % 7   # Mon=0..Sun=6 ; Sat->0, Sun->1, ... Fri->6
+    from datetime import timedelta
+    return d - timedelta(days=diff)
+
+
+def _week_end(ws):
+    from datetime import timedelta
+    return ws + timedelta(days=6)
+
+
+def _week_days(ws):
+    from datetime import timedelta
+    return [ws + timedelta(days=i) for i in range(7)]
+
+
+def _day_factor(st):
+    return 1.0 if st == "P" else (0.5 if st == "H" else 0.0)
+
+
+def _w_ot(w):
+    if w.ot_rate not in (None, ""):
+        try:
+            return float(w.ot_rate)
+        except (TypeError, ValueError):
+            pass
+    return _r2((float(w.wage or 0)) / 8.0)
+
+
+def _gang_json(g: PWGang) -> dict:
+    return {"id": g.id, "name": g.name, "gtype": g.gtype or "gang",
+            "leader": g.leader or "", "phone": g.phone or ""}
+
+
+def _worker_json(w: PWWorker) -> dict:
+    return {"id": w.id, "site_id": w.site_id, "code": w.code or "", "name": w.name or "",
+            "trade": w.trade or "", "skill": w.skill or "", "wage": w.wage or 0,
+            "ot_rate": (w.ot_rate if w.ot_rate is not None else ""),
+            "gang_id": w.gang_id or 0, "pay_to": w.pay_to or "self",
+            "active": bool(w.active), "phone": w.phone or "", "pay_ref": w.pay_ref or "",
+            "join_date": w.join_date.isoformat() if w.join_date else "",
+            "pf": bool(w.pf), "esi": bool(w.esi)}
+
+
+# ------------------------------------------------------------ teams
+
+@router.get("/api/sites/{sid}/gangs")
+def api_gangs(sid: int, user: Employee = Depends(get_current_user),
+              db: Session = Depends(get_db)):
+    _guard(db, user); _ensure()
+    rows = db.query(PWGang).filter(PWGang.site_id == sid).order_by(PWGang.name).all()
+    return {"gangs": [_gang_json(g) for g in rows], "can_edit": _can_edit(db, user)}
+
+
+@router.post("/api/sites/{sid}/gangs")
+async def api_gang_save(sid: int, request: Request,
+                        user: Employee = Depends(get_current_user),
+                        db: Session = Depends(get_db)):
+    _guard(db, user); _ensure()
+    if not _can_edit(db, user):
+        raise HTTPException(status_code=403, detail="Read-only access")
+    body = await request.json()
+    name = (body.get("name") or "").strip()
+    if not name:
+        raise HTTPException(status_code=400, detail="Team name is required")
+    gid = body.get("id")
+    g = db.query(PWGang).filter(PWGang.id == gid, PWGang.site_id == sid).first() if gid else None
+    if not g:
+        g = PWGang(site_id=sid)
+        db.add(g)
+    g.name = name
+    g.gtype = body.get("gtype") or "gang"
+    g.leader = (body.get("leader") or "").strip()
+    g.phone = (body.get("phone") or "").strip()
+    db.commit()
+    return {"ok": True, "id": g.id}
+
+
+@router.delete("/api/gangs/{gid}")
+def api_gang_delete(gid: int, user: Employee = Depends(get_current_user),
+                    db: Session = Depends(get_db)):
+    _guard(db, user); _ensure()
+    if not _can_edit(db, user):
+        raise HTTPException(status_code=403, detail="Read-only access")
+    g = db.query(PWGang).filter(PWGang.id == gid).first()
+    if not g:
+        raise HTTPException(status_code=404, detail="Not found")
+    # detach workers from this team
+    db.query(PWWorker).filter(PWWorker.gang_id == gid).update(
+        {PWWorker.gang_id: None, PWWorker.pay_to: "self"})
+    db.delete(g)
+    db.commit()
+    return {"ok": True}
+
+
+# ------------------------------------------------------------ workers
+
+@router.get("/api/sites/{sid}/workers")
+def api_workers(sid: int, user: Employee = Depends(get_current_user),
+                db: Session = Depends(get_db)):
+    _guard(db, user); _ensure()
+    ws = db.query(PWWorker).filter(PWWorker.site_id == sid).order_by(
+        PWWorker.active.desc(), PWWorker.name).all()
+    gs = db.query(PWGang).filter(PWGang.site_id == sid).order_by(PWGang.name).all()
+    return {"workers": [_worker_json(w) for w in ws],
+            "gangs": [_gang_json(g) for g in gs],
+            "can_edit": _can_edit(db, user)}
+
+
+@router.post("/api/sites/{sid}/workers")
+async def api_worker_save(sid: int, request: Request,
+                          user: Employee = Depends(get_current_user),
+                          db: Session = Depends(get_db)):
+    _guard(db, user); _ensure()
+    if not _can_edit(db, user):
+        raise HTTPException(status_code=403, detail="Read-only access")
+    body = await request.json()
+    name = (body.get("name") or "").strip()
+    if not name:
+        raise HTTPException(status_code=400, detail="Worker name is required")
+    wage = _num(body.get("wage"), 0)
+    if wage <= 0:
+        raise HTTPException(status_code=400, detail="A fixed daily wage is required")
+    wid = body.get("id")
+    w = db.query(PWWorker).filter(PWWorker.id == wid, PWWorker.site_id == sid).first() if wid else None
+    if not w:
+        w = PWWorker(site_id=sid)
+        db.add(w)
+    w.code = (body.get("code") or "").strip()
+    w.name = name
+    w.trade = (body.get("trade") or "").strip()
+    w.skill = (body.get("skill") or "").strip()
+    w.wage = wage
+    otr = body.get("ot_rate")
+    w.ot_rate = (None if otr in (None, "") else _num(otr, 0))
+    gid = body.get("gang_id")
+    w.gang_id = (int(gid) if gid else None)
+    w.pay_to = body.get("pay_to") or ("self" if not w.gang_id else "gang")
+    w.active = bool(body.get("active", True))
+    w.phone = (body.get("phone") or "").strip()
+    w.pay_ref = (body.get("pay_ref") or "").strip()
+    w.join_date = _pdate_opt(body.get("join_date"))
+    w.pf = bool(body.get("pf"))
+    w.esi = bool(body.get("esi"))
+    db.commit()
+    return {"ok": True, "id": w.id}
+
+
+@router.delete("/api/workers/{wid}")
+def api_worker_delete(wid: int, user: Employee = Depends(get_current_user),
+                      db: Session = Depends(get_db)):
+    _guard(db, user); _ensure()
+    if not _can_edit(db, user):
+        raise HTTPException(status_code=403, detail="Read-only access")
+    w = db.query(PWWorker).filter(PWWorker.id == wid).first()
+    if not w:
+        raise HTTPException(status_code=404, detail="Not found")
+    has_att = db.query(PWAttendance.id).filter(PWAttendance.worker_id == wid).first()
+    has_adv = db.query(PWAdvance.id).filter(PWAdvance.worker_id == wid).first()
+    if has_att or has_adv:
+        # keep the record (history); just deactivate
+        w.active = False
+        db.commit()
+        return {"ok": True, "deactivated": True}
+    db.delete(w)
+    db.commit()
+    return {"ok": True, "deactivated": False}
+
+
+@router.post("/api/sites/{sid}/workers/paste")
+async def api_workers_paste(sid: int, request: Request,
+                            user: Employee = Depends(get_current_user),
+                            db: Session = Depends(get_db)):
+    """Bulk import: one worker per line, tab/comma separated:
+    Code | Name | Trade | Daily wage | Team(optional)."""
+    _guard(db, user); _ensure()
+    if not _can_edit(db, user):
+        raise HTTPException(status_code=403, detail="Read-only access")
+    body = await request.json()
+    blob = body.get("blob") or ""
+    gangs = {g.name.lower(): g for g in db.query(PWGang).filter(PWGang.site_id == sid).all()}
+    n = 0
+    for raw in blob.splitlines():
+        line = raw.strip()
+        if not line:
+            continue
+        parts = re.split(r"\t|,|\s{2,}", line)
+        parts = [p.strip() for p in parts if p.strip() != ""]
+        if len(parts) < 2:
+            continue
+        code, name = parts[0], parts[1]
+        trade = parts[2] if len(parts) > 2 else ""
+        wage = _num(parts[3], 0) if len(parts) > 3 else 0
+        team = parts[4] if len(parts) > 4 else ""
+        if wage <= 0:
+            continue
+        g = gangs.get(team.lower()) if team else None
+        db.add(PWWorker(site_id=sid, code=code, name=name, trade=trade, wage=wage,
+                        gang_id=(g.id if g else None),
+                        pay_to=("gang" if g else "self"), active=True))
+        n += 1
+    db.commit()
+    return {"ok": True, "added": n}
+
+
+# ------------------------------------------------------------ attendance
+
+@router.get("/api/sites/{sid}/attendance")
+def api_attendance(sid: int, date: str | None = None,
+                   user: Employee = Depends(get_current_user),
+                   db: Session = Depends(get_db)):
+    _guard(db, user); _ensure()
+    d = _parse_date(date)
+    ws = _week_start(d)
+    workers = db.query(PWWorker).filter(
+        PWWorker.site_id == sid, PWWorker.active == True).order_by(PWWorker.name).all()  # noqa: E712
+    # only those who had joined on/before d
+    workers = [w for w in workers if (not w.join_date or w.join_date <= d)]
+    marks = {a.worker_id: a for a in db.query(PWAttendance).filter(
+        PWAttendance.site_id == sid, PWAttendance.mdate == d).all()}
+    gangs = {g.id: g.name for g in db.query(PWGang).filter(PWGang.site_id == sid).all()}
+    rows = []
+    for w in workers:
+        a = marks.get(w.id)
+        rows.append({"worker_id": w.id, "name": w.name, "code": w.code or "",
+                     "trade": w.trade or "", "team": gangs.get(w.gang_id, ""),
+                     "wage": w.wage or 0,
+                     "status": (a.status if a else "A"),
+                     "ot_hours": (a.ot_hours if a and a.ot_hours else 0),
+                     "locked": bool(a.locked) if a else False})
+    return {"date": d.isoformat(), "week_start": ws.isoformat(),
+            "week_end": _week_end(ws).isoformat(), "rows": rows,
+            "can_edit": _can_edit(db, user)}
+
+
+@router.post("/api/sites/{sid}/attendance")
+async def api_attendance_save(sid: int, request: Request,
+                              user: Employee = Depends(get_current_user),
+                              db: Session = Depends(get_db)):
+    _guard(db, user); _ensure()
+    if not _can_edit(db, user):
+        raise HTTPException(status_code=403, detail="Read-only access")
+    body = await request.json()
+    d = _parse_date(body.get("date"))
+    existing = {a.worker_id: a for a in db.query(PWAttendance).filter(
+        PWAttendance.site_id == sid, PWAttendance.mdate == d).all()}
+    saved = 0
+    for r in (body.get("rows") or []):
+        wid = r.get("worker_id")
+        if not wid:
+            continue
+        st = (r.get("status") or "A").upper()
+        if st not in ("P", "H", "A"):
+            st = "A"
+        ot = _num(r.get("ot_hours"), 0)
+        a = existing.get(int(wid))
+        if a and a.locked:
+            continue   # week already paid — do not overwrite
+        if not a:
+            a = PWAttendance(site_id=sid, worker_id=int(wid), mdate=d)
+            db.add(a)
+        a.status = st
+        a.ot_hours = ot
+        saved += 1
+    db.commit()
+    return {"ok": True, "saved": saved}
+
+
+# ------------------------------------------------------------ advances
+
+@router.get("/api/sites/{sid}/advances")
+def api_advances(sid: int, only_open: str | None = None,
+                 user: Employee = Depends(get_current_user),
+                 db: Session = Depends(get_db)):
+    _guard(db, user); _ensure()
+    q = db.query(PWAdvance).filter(PWAdvance.site_id == sid)
+    if only_open and str(only_open) not in ("0", "false"):
+        q = q.filter(PWAdvance.pay_id == None)  # noqa: E711
+    rows = q.order_by(PWAdvance.adate.desc(), PWAdvance.id.desc()).limit(300).all()
+    names = {w.id: w.name for w in db.query(PWWorker).filter(PWWorker.site_id == sid).all()}
+    out = [{"id": a.id, "worker_id": a.worker_id, "worker": names.get(a.worker_id, "?"),
+            "atype": a.atype, "atype_label": ADV_LABELS.get(a.atype, "Other"),
+            "amount": a.amount or 0, "adate": a.adate.isoformat() if a.adate else "",
+            "note": a.note or "", "closed": bool(a.pay_id)} for a in rows]
+    return {"advances": out, "types": [[t, ADV_LABELS[t]] for t in ADV_TYPES],
+            "can_edit": _can_edit(db, user)}
+
+
+@router.post("/api/sites/{sid}/advances")
+async def api_advance_save(sid: int, request: Request,
+                           user: Employee = Depends(get_current_user),
+                           db: Session = Depends(get_db)):
+    _guard(db, user); _ensure()
+    if not _can_edit(db, user):
+        raise HTTPException(status_code=403, detail="Read-only access")
+    body = await request.json()
+    wid = body.get("worker_id")
+    amt = _num(body.get("amount"), 0)
+    if not wid or amt <= 0:
+        raise HTTPException(status_code=400, detail="Worker and amount are required")
+    atype = body.get("atype") or "advance"
+    if atype not in ADV_TYPES:
+        atype = "other"
+    db.add(PWAdvance(site_id=sid, worker_id=int(wid), atype=atype, amount=amt,
+                     adate=_parse_date(body.get("adate")), note=(body.get("note") or "").strip()))
+    db.commit()
+    return {"ok": True}
+
+
+@router.delete("/api/advances/{aid}")
+def api_advance_delete(aid: int, user: Employee = Depends(get_current_user),
+                       db: Session = Depends(get_db)):
+    _guard(db, user); _ensure()
+    if not _can_edit(db, user):
+        raise HTTPException(status_code=403, detail="Read-only access")
+    a = db.query(PWAdvance).filter(PWAdvance.id == aid).first()
+    if not a:
+        raise HTTPException(status_code=404, detail="Not found")
+    if a.pay_id:
+        raise HTTPException(status_code=400, detail="This advance is closed in a paid week")
+    db.delete(a)
+    db.commit()
+    return {"ok": True}
+
+
+# ------------------------------------------------------------ pay run
+
+def _compute_run(db: Session, sid: int, ws):
+    """Build the weekly wage register for site sid, week starting ws (Saturday).
+    Returns {lines, totals, week_start, week_end}."""
+    we = _week_end(ws)
+    workers = {w.id: w for w in db.query(PWWorker).filter(PWWorker.site_id == sid).all()}
+    gangs = {g.id: g.name for g in db.query(PWGang).filter(PWGang.site_id == sid).all()}
+    atts = db.query(PWAttendance).filter(
+        PWAttendance.site_id == sid, PWAttendance.mdate >= ws,
+        PWAttendance.mdate <= we).all()
+    agg = {}
+    for a in atts:
+        x = agg.setdefault(a.worker_id, {"P": 0, "H": 0, "A": 0, "ot": 0.0, "days": {}})
+        if a.status == "P":
+            x["P"] += 1
+        elif a.status == "H":
+            x["H"] += 1
+        elif a.status == "A":
+            x["A"] += 1
+        x["ot"] += float(a.ot_hours or 0)
+        tag = a.status + (("+" + str(_r3(a.ot_hours))) if a.ot_hours else "")
+        x["days"][a.mdate.isoformat()] = tag
+    # open advances up to week end
+    adv_by_worker = {}
+    for a in db.query(PWAdvance).filter(
+            PWAdvance.site_id == sid, PWAdvance.pay_id == None,  # noqa: E711
+            PWAdvance.adate <= we).all():
+        t = a.atype if a.atype in ADV_TYPES else "other"
+        d = adv_by_worker.setdefault(a.worker_id, {k: 0.0 for k in ADV_TYPES})
+        d["_ids"] = d.get("_ids", [])
+        d[t] += float(a.amount or 0)
+        d["_ids"].append(a.id)
+    lines = []
+    for wid, x in agg.items():
+        w = workers.get(wid)
+        if not w:
+            continue
+        days = x["P"] + x["H"] * 0.5
+        if not days and not x["ot"] and not x["A"]:
+            continue
+        wage = float(w.wage or 0)
+        basic = _r2(days * wage)
+        otr = _w_ot(w)
+        ot_amt = _r2(x["ot"] * otr)
+        gross = _r2(basic + ot_amt)
+        ded = adv_by_worker.get(wid, {k: 0.0 for k in ADV_TYPES})
+        pf = _r2(basic * DEFAULT_PF_PCT / 100) if w.pf else 0
+        esi = _r2(gross * DEFAULT_ESI_PCT / 100) if w.esi else 0
+        dtot = _r2(sum(ded.get(k, 0) for k in ADV_TYPES) + pf + esi)
+        lines.append({
+            "worker_id": wid, "code": w.code or "", "name": w.name or "",
+            "trade": w.trade or "", "skill": w.skill or "",
+            "team": gangs.get(w.gang_id, ""), "pay_to": w.pay_to or "self",
+            "pay_ref": w.pay_ref or "", "wage": wage,
+            "P": x["P"], "H": x["H"], "A": x["A"], "days": _r3(days),
+            "ot": _r3(x["ot"]), "ot_rate": otr,
+            "basic": basic, "ot_amt": ot_amt, "gross": gross,
+            "advance": _r2(ded.get("advance", 0)), "mess": _r2(ded.get("mess", 0)),
+            "tools": _r2(ded.get("tools", 0)), "fine": _r2(ded.get("fine", 0)),
+            "other": _r2(ded.get("other", 0)), "pf": pf, "esi": esi,
+            "deductions": dtot, "net": _r2(gross - dtot),
+            "marks": x["days"]})
+    lines.sort(key=lambda l: ((l["team"] or "zzz").lower(), (l["name"] or "").lower()))
+    t = {k: 0.0 for k in ("workers", "mandays", "ot", "basic", "ot_amt", "gross",
+                          "advance", "mess", "tools", "fine", "other", "pf", "esi",
+                          "deductions", "net")}
+    t["workers"] = len(lines)
+    for l in lines:
+        t["mandays"] += l["days"]; t["ot"] += l["ot"]; t["basic"] += l["basic"]
+        t["ot_amt"] += l["ot_amt"]; t["gross"] += l["gross"]
+        t["advance"] += l["advance"]; t["mess"] += l["mess"]; t["tools"] += l["tools"]
+        t["fine"] += l["fine"]; t["other"] += l["other"]; t["pf"] += l["pf"]
+        t["esi"] += l["esi"]; t["deductions"] += l["deductions"]; t["net"] += l["net"]
+    for k in t:
+        t[k] = _r2(t[k])
+    t["mandays"] = _r3(t["mandays"]); t["ot"] = _r3(t["ot"]); t["workers"] = len(lines)
+    return {"lines": lines, "totals": t,
+            "week_start": ws.isoformat(), "week_end": we.isoformat()}
+
+
+@router.get("/api/sites/{sid}/payrun")
+def api_payrun(sid: int, week_start: str | None = None,
+               user: Employee = Depends(get_current_user),
+               db: Session = Depends(get_db)):
+    _guard(db, user); _ensure()
+    ws = _week_start(_parse_date(week_start))
+    run = db.query(PWPayRun).filter(
+        PWPayRun.site_id == sid, PWPayRun.week_start == ws).first()
+    import json as _json
+    if run and run.status == "paid" and run.lines_json:
+        # locked snapshot
+        data = {"lines": _json.loads(run.lines_json),
+                "totals": _json.loads(run.totals_json or "{}"),
+                "week_start": ws.isoformat(), "week_end": _week_end(ws).isoformat()}
+    else:
+        data = _compute_run(db, sid, ws)
+    data["status"] = (run.status if run else "draft")
+    data["paid_date"] = (run.paid_date.isoformat() if (run and run.paid_date) else "")
+    return {"run": data, "can_edit": _can_edit(db, user)}
+
+
+@router.post("/api/sites/{sid}/payrun/mark-paid")
+async def api_payrun_mark_paid(sid: int, request: Request,
+                               user: Employee = Depends(get_current_user),
+                               db: Session = Depends(get_db)):
+    _guard(db, user); _ensure()
+    if not _can_edit(db, user):
+        raise HTTPException(status_code=403, detail="Read-only access")
+    body = await request.json()
+    ws = _week_start(_parse_date(body.get("week_start")))
+    we = _week_end(ws)
+    data = _compute_run(db, sid, ws)
+    if not data["lines"]:
+        raise HTTPException(status_code=400, detail="No attendance in this week")
+    import json as _json
+    run = db.query(PWPayRun).filter(
+        PWPayRun.site_id == sid, PWPayRun.week_start == ws).first()
+    if not run:
+        run = PWPayRun(site_id=sid, week_start=ws, week_end=we)
+        db.add(run)
+    if run.status == "paid":
+        raise HTTPException(status_code=400, detail="This week is already marked paid")
+    run.week_end = we
+    run.status = "paid"
+    run.pf_pct = DEFAULT_PF_PCT
+    run.esi_pct = DEFAULT_ESI_PCT
+    run.totals_json = _json.dumps(data["totals"])
+    run.lines_json = _json.dumps(data["lines"])
+    run.paid_date = _date.today()
+    db.flush()
+    # lock attendance in the week
+    db.query(PWAttendance).filter(
+        PWAttendance.site_id == sid, PWAttendance.mdate >= ws,
+        PWAttendance.mdate <= we).update({PWAttendance.locked: True})
+    # close the open advances up to week end
+    db.query(PWAdvance).filter(
+        PWAdvance.site_id == sid, PWAdvance.pay_id == None,  # noqa: E711
+        PWAdvance.adate <= we).update({PWAdvance.pay_id: run.id})
+    db.commit()
+    return {"ok": True, "net": data["totals"]["net"]}
+
+
+@router.get("/api/sites/{sid}/payruns")
+def api_payruns_list(sid: int, user: Employee = Depends(get_current_user),
+                     db: Session = Depends(get_db)):
+    _guard(db, user); _ensure()
+    import json as _json
+    rows = db.query(PWPayRun).filter(
+        PWPayRun.site_id == sid, PWPayRun.status == "paid").order_by(
+        PWPayRun.week_start.desc()).limit(60).all()
+    out = []
+    for r in rows:
+        tot = _json.loads(r.totals_json or "{}")
+        out.append({"id": r.id, "week_start": r.week_start.isoformat(),
+                    "week_end": r.week_end.isoformat(),
+                    "paid_date": r.paid_date.isoformat() if r.paid_date else "",
+                    "workers": tot.get("workers", 0), "net": tot.get("net", 0)})
+    return {"payruns": out}

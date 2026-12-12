@@ -9,7 +9,7 @@
     <h1 class="display display-xl text-4xl text-metfraa-ink leading-none">Project Operations</h1>
     <div class="flex items-center gap-3 mt-3">
       <span class="h-px w-10 bg-metfraa-blue"></span>
-      <p class="text-sm text-metfraa-gray-500">Sites, BOQ &amp; rates, measurements, JMR and RA bills.</p>
+      <p class="text-sm text-metfraa-gray-500">Sites, BOQ &amp; rates, measurements, JMR, RA bills and daily-wages payroll.</p>
     </div>
   </div>
 
@@ -460,18 +460,342 @@
     </div>
   </div>
 
+  <!-- ============ LABOUR MASTER ============ -->
+  <div x-show="tab === 'labour'">
+    <div class="flex flex-wrap items-center gap-3 mb-5">
+      <select x-model.number="paySite" class="rounded-lg border-metfraa-gray-300 text-sm font-semibold">
+        <option value="0">— Select a site —</option>
+        <template x-for="s in sites" :key="s.id"><option :value="s.id" x-text="s.name + (s.status==='closed'?' (closed)':'')"></option></template>
+      </select>
+      <div class="flex-1"></div>
+      <template x-if="paySite && canEdit">
+        <div class="flex gap-2">
+          <button @click="openGang(null)" class="px-3 py-2 rounded-lg border border-metfraa-gray-300 text-sm font-semibold">+ Team</button>
+          <button @click="pasteModal=true" class="px-3 py-2 rounded-lg border border-metfraa-gray-300 text-sm font-semibold">Paste list</button>
+          <button @click="openWorker(null)" class="px-3 py-2 rounded-lg bg-metfraa-blue text-white text-sm font-bold">+ Worker</button>
+        </div>
+      </template>
+    </div>
+
+    <template x-if="paySite && gangs.length">
+      <div class="mb-5 flex flex-wrap gap-2">
+        <template x-for="g in gangs" :key="g.id">
+          <span class="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-metfraa-gray-100 text-xs font-semibold text-metfraa-ink">
+            <span x-text="g.name"></span>
+            <span class="text-metfraa-gray-500" x-text="g.gtype==='contractor'?'· sub-contractor':(g.leader?('· '+g.leader):'')"></span>
+            <template x-if="canEdit"><button @click="openGang(g)" class="text-metfraa-blue">edit</button></template>
+          </span>
+        </template>
+      </div>
+    </template>
+
+    <template x-if="!paySite"><p class="text-sm text-metfraa-gray-500">Select a site to manage its labour.</p></template>
+    <template x-if="paySite && !workers.length"><p class="text-sm text-metfraa-gray-500">No workers yet. Add one, or paste your existing muster.</p></template>
+
+    <div x-show="paySite && workers.length" class="overflow-x-auto bg-white rounded-xl border border-metfraa-gray-200">
+      <table class="w-full text-sm">
+        <thead class="bg-metfraa-gray-50 text-metfraa-gray-500">
+          <tr class="text-left">
+            <th class="px-3 py-2 font-semibold">Code</th><th class="px-3 py-2 font-semibold">Name</th>
+            <th class="px-3 py-2 font-semibold">Trade / Skill</th><th class="px-3 py-2 font-semibold">Team</th>
+            <th class="px-3 py-2 font-semibold text-right">Daily wage</th><th class="px-3 py-2 font-semibold text-right">OT/hr</th>
+            <th class="px-3 py-2 font-semibold text-center">Active</th><th class="px-3 py-2"></th>
+          </tr>
+        </thead>
+        <tbody>
+          <template x-for="w in workers" :key="w.id">
+            <tr class="border-t border-metfraa-gray-100" :class="w.active?'':'opacity-50'">
+              <td class="px-3 py-2 text-metfraa-gray-500" x-text="w.code||'—'"></td>
+              <td class="px-3 py-2 font-semibold text-metfraa-ink" x-text="w.name"></td>
+              <td class="px-3 py-2" x-text="(w.trade||'')+(w.skill?(' · '+w.skill):'')"></td>
+              <td class="px-3 py-2" x-text="teamName(w.gang_id)||'—'"></td>
+              <td class="px-3 py-2 text-right" x-text="fmt(w.wage)"></td>
+              <td class="px-3 py-2 text-right text-metfraa-gray-500" x-text="w.ot_rate!==''?fmt(w.ot_rate):'auto'"></td>
+              <td class="px-3 py-2 text-center" x-text="w.active?'Yes':'No'"></td>
+              <td class="px-3 py-2 text-right whitespace-nowrap">
+                <template x-if="canEdit">
+                  <span>
+                    <button @click="openWorker(w)" class="text-metfraa-blue font-semibold">Edit</button>
+                    <button @click="delWorker(w)" class="text-red-600 font-semibold ml-3">Remove</button>
+                  </span>
+                </template>
+              </td>
+            </tr>
+          </template>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- ============ ATTENDANCE (daily muster) ============ -->
+  <div x-show="tab === 'att'">
+    <div class="flex flex-wrap items-center gap-3 mb-5">
+      <select x-model.number="paySite" class="rounded-lg border-metfraa-gray-300 text-sm font-semibold">
+        <option value="0">— Select a site —</option>
+        <template x-for="s in sites" :key="s.id"><option :value="s.id" x-text="s.name + (s.status==='closed'?' (closed)':'')"></option></template>
+      </select>
+      <input type="date" x-model="attDate" @change="loadAtt()" class="rounded-lg border-metfraa-gray-300 text-sm">
+      <span class="text-xs text-metfraa-gray-500" x-show="attWeek" x-text="attWeek"></span>
+      <div class="flex-1"></div>
+      <template x-if="paySite && attRows.length && canEdit">
+        <div class="flex gap-2">
+          <button @click="copyPrevDay()" class="px-3 py-2 rounded-lg border border-metfraa-gray-300 text-sm font-semibold">Copy previous day</button>
+          <button @click="markAllPresent()" class="px-3 py-2 rounded-lg border border-metfraa-gray-300 text-sm font-semibold">All present</button>
+          <button @click="saveAtt()" :disabled="attSaving" class="px-3 py-2 rounded-lg bg-metfraa-blue text-white text-sm font-bold">Save</button>
+        </div>
+      </template>
+    </div>
+
+    <template x-if="!paySite"><p class="text-sm text-metfraa-gray-500">Select a site to mark attendance.</p></template>
+    <template x-if="paySite && !attRows.length"><p class="text-sm text-metfraa-gray-500">No active workers on this date. Add workers (and their join dates) in the Labour tab.</p></template>
+
+    <div x-show="paySite && attRows.length" class="overflow-x-auto bg-white rounded-xl border border-metfraa-gray-200">
+      <table class="w-full text-sm">
+        <thead class="bg-metfraa-gray-50 text-metfraa-gray-500">
+          <tr class="text-left"><th class="px-3 py-2 font-semibold">Worker</th><th class="px-3 py-2 font-semibold">Team</th>
+            <th class="px-3 py-2 font-semibold text-center">Attendance</th><th class="px-3 py-2 font-semibold text-right">OT hrs</th></tr>
+        </thead>
+        <tbody>
+          <template x-for="(r,i) in attRows" :key="r.worker_id">
+            <tr class="border-t border-metfraa-gray-100">
+              <td class="px-3 py-2"><div class="font-semibold text-metfraa-ink" x-text="r.name"></div><div class="text-xs text-metfraa-gray-500" x-text="(r.code?r.code+' · ':'')+(r.trade||'')"></div></td>
+              <td class="px-3 py-2" x-text="r.team||'—'"></td>
+              <td class="px-3 py-2">
+                <div class="flex justify-center gap-1">
+                  <template x-for="opt in [['P','P'],['H','½'],['A','A']]" :key="opt[0]">
+                    <button @click="canEdit && !r.locked && (r.status=opt[0])"
+                      :class="r.status===opt[0] ? (opt[0]==='P'?'bg-green-600 text-white':opt[0]==='H'?'bg-amber-500 text-white':'bg-metfraa-gray-400 text-white') : 'bg-metfraa-gray-100 text-metfraa-gray-600'"
+                      class="w-9 h-8 rounded-lg text-sm font-bold" :disabled="!canEdit || r.locked" x-text="opt[1]"></button>
+                  </template>
+                </div>
+              </td>
+              <td class="px-3 py-2 text-right"><input type="number" step="0.5" min="0" x-model.number="r.ot_hours" :disabled="!canEdit || r.locked" class="w-20 rounded-lg border-metfraa-gray-300 text-sm text-right"></td>
+            </tr>
+          </template>
+        </tbody>
+        <tfoot class="bg-metfraa-gray-50 font-semibold text-metfraa-ink">
+          <tr class="border-t border-metfraa-gray-200"><td class="px-3 py-2" colspan="2">Day total</td>
+            <td class="px-3 py-2 text-center" x-text="attMandays.toFixed(1)+' mandays'"></td>
+            <td class="px-3 py-2 text-right" x-text="attOt.toFixed(1)+' hrs'"></td></tr>
+        </tfoot>
+      </table>
+    </div>
+    <p x-show="paySite && attLocked" class="mt-3 text-xs text-amber-700">This week has been marked paid — attendance is locked.</p>
+  </div>
+
+  <!-- ============ WEEKLY PAY ============ -->
+  <div x-show="tab === 'pay'">
+    <div class="flex flex-wrap items-center gap-3 mb-5">
+      <select x-model.number="paySite" class="rounded-lg border-metfraa-gray-300 text-sm font-semibold">
+        <option value="0">— Select a site —</option>
+        <template x-for="s in sites" :key="s.id"><option :value="s.id" x-text="s.name + (s.status==='closed'?' (closed)':'')"></option></template>
+      </select>
+      <template x-if="paySite">
+        <div class="flex items-center gap-2">
+          <button @click="shiftPayWeek(-1)" class="px-2 py-1.5 rounded-lg border border-metfraa-gray-300 text-sm">‹</button>
+          <span class="text-sm font-semibold text-metfraa-ink" x-text="payWeekLabel"></span>
+          <button @click="shiftPayWeek(1)" class="px-2 py-1.5 rounded-lg border border-metfraa-gray-300 text-sm">›</button>
+          <button @click="thisPayWeek()" class="px-2 py-1.5 rounded-lg border border-metfraa-gray-300 text-xs">This week</button>
+        </div>
+      </template>
+      <div class="flex-1"></div>
+      <template x-if="payRun && payRun.status==='paid'"><span class="px-3 py-1.5 rounded-full bg-green-100 text-green-800 text-xs font-bold" x-text="'Paid '+(payRun.paid_date||'')"></span></template>
+      <template x-if="payRun && payRun.status!=='paid' && payRun.lines && payRun.lines.length && canEdit">
+        <button @click="markPaid()" class="px-3 py-2 rounded-lg bg-metfraa-blue text-white text-sm font-bold">Mark week paid</button>
+      </template>
+    </div>
+
+    <template x-if="!paySite"><p class="text-sm text-metfraa-gray-500">Select a site to see its weekly wage register.</p></template>
+    <template x-if="paySite && payRun && (!payRun.lines || !payRun.lines.length)"><p class="text-sm text-metfraa-gray-500">No attendance in this week.</p></template>
+
+    <div x-show="paySite && payRun && payRun.lines && payRun.lines.length" class="overflow-x-auto bg-white rounded-xl border border-metfraa-gray-200">
+      <table class="w-full text-xs">
+        <thead class="bg-metfraa-gray-50 text-metfraa-gray-500">
+          <tr class="text-left">
+            <th class="px-2 py-2 font-semibold">Worker</th><th class="px-2 py-2 font-semibold">Team</th>
+            <th class="px-2 py-2 font-semibold text-center">P/½/A</th><th class="px-2 py-2 font-semibold text-right">Days</th>
+            <th class="px-2 py-2 font-semibold text-right">OT</th><th class="px-2 py-2 font-semibold text-right">Basic</th>
+            <th class="px-2 py-2 font-semibold text-right">OT amt</th><th class="px-2 py-2 font-semibold text-right">Gross</th>
+            <th class="px-2 py-2 font-semibold text-right">Deduct.</th><th class="px-2 py-2 font-semibold text-right">Net</th>
+          </tr>
+        </thead>
+        <tbody>
+          <template x-for="l in payRun.lines" :key="l.worker_id">
+            <tr class="border-t border-metfraa-gray-100">
+              <td class="px-2 py-2"><span class="font-semibold text-metfraa-ink" x-text="l.name"></span><span class="text-metfraa-gray-400" x-show="l.pay_to && l.pay_to!=='self'" x-text="' · '+l.pay_to"></span></td>
+              <td class="px-2 py-2" x-text="l.team||'—'"></td>
+              <td class="px-2 py-2 text-center" x-text="l.P+'/'+l.H+'/'+l.A"></td>
+              <td class="px-2 py-2 text-right" x-text="l.days"></td>
+              <td class="px-2 py-2 text-right" x-text="l.ot||'—'"></td>
+              <td class="px-2 py-2 text-right" x-text="fmt(l.basic)"></td>
+              <td class="px-2 py-2 text-right" x-text="l.ot_amt?fmt(l.ot_amt):'—'"></td>
+              <td class="px-2 py-2 text-right" x-text="fmt(l.gross)"></td>
+              <td class="px-2 py-2 text-right text-red-600" x-text="l.deductions?('-'+fmt(l.deductions)):'—'"></td>
+              <td class="px-2 py-2 text-right font-bold text-metfraa-ink" x-text="fmt(l.net)"></td>
+            </tr>
+          </template>
+        </tbody>
+        <tfoot class="bg-metfraa-gray-50 font-bold text-metfraa-ink">
+          <tr class="border-t border-metfraa-gray-200">
+            <td class="px-2 py-2" x-text="payRun.totals.workers+' workers'"></td><td class="px-2 py-2"></td>
+            <td class="px-2 py-2"></td><td class="px-2 py-2 text-right" x-text="payRun.totals.mandays"></td>
+            <td class="px-2 py-2 text-right" x-text="payRun.totals.ot||'—'"></td>
+            <td class="px-2 py-2 text-right" x-text="fmt(payRun.totals.basic)"></td>
+            <td class="px-2 py-2 text-right" x-text="payRun.totals.ot_amt?fmt(payRun.totals.ot_amt):'—'"></td>
+            <td class="px-2 py-2 text-right" x-text="fmt(payRun.totals.gross)"></td>
+            <td class="px-2 py-2 text-right text-red-600" x-text="payRun.totals.deductions?('-'+fmt(payRun.totals.deductions)):'—'"></td>
+            <td class="px-2 py-2 text-right" x-text="fmt(payRun.totals.net)"></td>
+          </tr>
+        </tfoot>
+      </table>
+    </div>
+    <p x-show="paySite && payRun && payRun.lines && payRun.lines.length" class="mt-2 text-xs text-metfraa-gray-500">Week runs Saturday to Friday. Open advances up to the week end are recovered here; marking the week paid locks its attendance and closes those advances.</p>
+
+    <template x-if="paySite && payruns.length">
+      <div class="mt-8">
+        <div class="lbl mb-2">Paid weeks</div>
+        <div class="bg-white rounded-xl border border-metfraa-gray-200 divide-y divide-metfraa-gray-100">
+          <template x-for="p in payruns" :key="p.id">
+            <div class="flex items-center justify-between px-4 py-2.5 text-sm">
+              <button @click="payWeek=p.week_start; loadPay()" class="font-semibold text-metfraa-blue" x-text="p.week_start+' → '+p.week_end"></button>
+              <span class="text-metfraa-gray-500"><span x-text="p.workers+' workers'"></span> · <span class="font-semibold text-metfraa-ink" x-text="fmt(p.net)"></span></span>
+            </div>
+          </template>
+        </div>
+      </div>
+    </template>
+  </div>
+
+  <!-- ============ ADVANCES ============ -->
+  <div x-show="tab === 'adv'">
+    <div class="flex flex-wrap items-center gap-3 mb-5">
+      <select x-model.number="paySite" class="rounded-lg border-metfraa-gray-300 text-sm font-semibold">
+        <option value="0">— Select a site —</option>
+        <template x-for="s in sites" :key="s.id"><option :value="s.id" x-text="s.name + (s.status==='closed'?' (closed)':'')"></option></template>
+      </select>
+      <label class="flex items-center gap-2 text-sm text-metfraa-gray-700"><input type="checkbox" x-model="advOnlyOpen" @change="loadAdv()" class="rounded border-metfraa-gray-300"> Open only</label>
+      <div class="flex-1"></div>
+      <template x-if="paySite && canEdit"><button @click="openAdv()" class="px-3 py-2 rounded-lg bg-metfraa-blue text-white text-sm font-bold">+ Advance / recovery</button></template>
+    </div>
+    <template x-if="!paySite"><p class="text-sm text-metfraa-gray-500">Select a site to record advances.</p></template>
+    <template x-if="paySite && !advList.length"><p class="text-sm text-metfraa-gray-500">No entries. Advances recorded here are recovered from the next weekly payment.</p></template>
+    <div x-show="paySite && advList.length" class="overflow-x-auto bg-white rounded-xl border border-metfraa-gray-200">
+      <table class="w-full text-sm">
+        <thead class="bg-metfraa-gray-50 text-metfraa-gray-500"><tr class="text-left">
+          <th class="px-3 py-2 font-semibold">Date</th><th class="px-3 py-2 font-semibold">Worker</th>
+          <th class="px-3 py-2 font-semibold">Type</th><th class="px-3 py-2 font-semibold">Note</th>
+          <th class="px-3 py-2 font-semibold text-right">Amount</th><th class="px-3 py-2 font-semibold text-center">Status</th><th class="px-3 py-2"></th></tr></thead>
+        <tbody>
+          <template x-for="a in advList" :key="a.id">
+            <tr class="border-t border-metfraa-gray-100">
+              <td class="px-3 py-2 text-metfraa-gray-500" x-text="a.adate"></td>
+              <td class="px-3 py-2 font-semibold text-metfraa-ink" x-text="a.worker"></td>
+              <td class="px-3 py-2" x-text="a.atype_label"></td>
+              <td class="px-3 py-2 text-metfraa-gray-500" x-text="a.note||'—'"></td>
+              <td class="px-3 py-2 text-right" x-text="fmt(a.amount)"></td>
+              <td class="px-3 py-2 text-center"><span :class="a.closed?'text-metfraa-gray-400':'text-green-700 font-semibold'" x-text="a.closed?'Closed':'Open'"></span></td>
+              <td class="px-3 py-2 text-right"><template x-if="canEdit && !a.closed"><button @click="delAdv(a)" class="text-red-600 font-semibold">Delete</button></template></td>
+            </tr>
+          </template>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- Worker drawer -->
+  <div x-show="wDrawer" x-cloak class="fixed inset-0 z-50 flex justify-end" @keydown.escape.window="wDrawer=false">
+    <div class="absolute inset-0 bg-black/30" @click="wDrawer=false"></div>
+    <div class="relative bg-white w-full max-w-md h-full overflow-y-auto p-6 space-y-3">
+      <div class="flex items-center justify-between"><h3 class="font-bold text-metfraa-ink" x-text="wForm.id?'Edit worker':'Add worker'"></h3><button @click="wDrawer=false" class="text-metfraa-gray-400">✕</button></div>
+      <div class="grid grid-cols-2 gap-2">
+        <div><label class="text-xs text-metfraa-gray-500 block mb-1">Code</label><input x-model="wForm.code" class="w-full rounded-lg border-metfraa-gray-300 text-sm"></div>
+        <div><label class="text-xs text-metfraa-gray-500 block mb-1">Name *</label><input x-model="wForm.name" class="w-full rounded-lg border-metfraa-gray-300 text-sm"></div>
+        <div><label class="text-xs text-metfraa-gray-500 block mb-1">Trade</label><input x-model="wForm.trade" placeholder="Fitter, Helper…" class="w-full rounded-lg border-metfraa-gray-300 text-sm"></div>
+        <div><label class="text-xs text-metfraa-gray-500 block mb-1">Skill</label><input x-model="wForm.skill" placeholder="skilled / semi / unskilled" class="w-full rounded-lg border-metfraa-gray-300 text-sm"></div>
+        <div><label class="text-xs text-metfraa-gray-500 block mb-1">Daily wage (₹) *</label><input type="number" step="1" x-model.number="wForm.wage" class="w-full rounded-lg border-metfraa-gray-300 text-sm"></div>
+        <div><label class="text-xs text-metfraa-gray-500 block mb-1">OT rate (₹/hr)</label><input type="number" step="1" x-model="wForm.ot_rate" placeholder="blank = wage/8" class="w-full rounded-lg border-metfraa-gray-300 text-sm"></div>
+        <div><label class="text-xs text-metfraa-gray-500 block mb-1">Team</label><select x-model.number="wForm.gang_id" class="w-full rounded-lg border-metfraa-gray-300 text-sm"><option value="0">— Paid directly —</option><template x-for="g in gangs" :key="g.id"><option :value="g.id" x-text="g.name"></option></template></select></div>
+        <div><label class="text-xs text-metfraa-gray-500 block mb-1">Join date</label><input type="date" x-model="wForm.join_date" class="w-full rounded-lg border-metfraa-gray-300 text-sm"></div>
+        <div><label class="text-xs text-metfraa-gray-500 block mb-1">Phone</label><input x-model="wForm.phone" class="w-full rounded-lg border-metfraa-gray-300 text-sm"></div>
+        <div><label class="text-xs text-metfraa-gray-500 block mb-1">Pay ref (UPI / last 4)</label><input x-model="wForm.pay_ref" class="w-full rounded-lg border-metfraa-gray-300 text-sm"></div>
+      </div>
+      <div class="flex gap-4 text-sm text-metfraa-gray-700">
+        <label class="flex items-center gap-2"><input type="checkbox" x-model="wForm.pf" class="rounded border-metfraa-gray-300"> PF</label>
+        <label class="flex items-center gap-2"><input type="checkbox" x-model="wForm.esi" class="rounded border-metfraa-gray-300"> ESI</label>
+        <label class="flex items-center gap-2" x-show="wForm.id"><input type="checkbox" x-model="wForm.active" class="rounded border-metfraa-gray-300"> Active</label>
+      </div>
+      <p class="text-xs text-metfraa-gray-400">Do not store a full Aadhaar or bank account number — a UPI id or the last four digits is enough.</p>
+      <button @click="saveWorker()" class="w-full py-2.5 rounded-lg bg-metfraa-blue text-white text-sm font-bold">Save</button>
+    </div>
+  </div>
+
+  <!-- Team drawer -->
+  <div x-show="gDrawer" x-cloak class="fixed inset-0 z-50 flex justify-end" @keydown.escape.window="gDrawer=false">
+    <div class="absolute inset-0 bg-black/30" @click="gDrawer=false"></div>
+    <div class="relative bg-white w-full max-w-sm h-full overflow-y-auto p-6 space-y-3">
+      <div class="flex items-center justify-between"><h3 class="font-bold text-metfraa-ink" x-text="gForm.id?'Edit team':'Add team'"></h3><button @click="gDrawer=false" class="text-metfraa-gray-400">✕</button></div>
+      <div><label class="text-xs text-metfraa-gray-500 block mb-1">Name *</label><input x-model="gForm.name" class="w-full rounded-lg border-metfraa-gray-300 text-sm"></div>
+      <div><label class="text-xs text-metfraa-gray-500 block mb-1">Type</label><select x-model="gForm.gtype" class="w-full rounded-lg border-metfraa-gray-300 text-sm"><option value="gang">Gang (under a mukadam)</option><option value="contractor">Labour sub-contractor</option></select></div>
+      <div><label class="text-xs text-metfraa-gray-500 block mb-1">Leader</label><input x-model="gForm.leader" class="w-full rounded-lg border-metfraa-gray-300 text-sm"></div>
+      <div><label class="text-xs text-metfraa-gray-500 block mb-1">Phone</label><input x-model="gForm.phone" class="w-full rounded-lg border-metfraa-gray-300 text-sm"></div>
+      <button @click="saveGang()" class="w-full py-2.5 rounded-lg bg-metfraa-blue text-white text-sm font-bold">Save</button>
+      <button x-show="gForm.id" @click="delGang()" class="w-full py-2 rounded-lg border border-red-200 text-red-600 text-sm font-semibold">Delete team</button>
+    </div>
+  </div>
+
+  <!-- Paste import modal -->
+  <div x-show="pasteModal" x-cloak class="fixed inset-0 z-50 flex items-center justify-center p-4" @keydown.escape.window="pasteModal=false">
+    <div class="absolute inset-0 bg-black/30" @click="pasteModal=false"></div>
+    <div class="relative bg-white w-full max-w-lg rounded-xl p-6 space-y-3">
+      <h3 class="font-bold text-metfraa-ink">Paste the labour list</h3>
+      <p class="text-xs text-metfraa-gray-500">One worker per line. Columns, tab or comma separated: <b>Code · Name · Trade · Daily wage · Team (optional)</b></p>
+      <textarea x-model="pasteBlob" rows="9" placeholder="PEB-001	Ramesh Yadav	Fitter	800	Gang A" class="w-full rounded-lg border-metfraa-gray-300 text-sm font-mono"></textarea>
+      <div class="flex gap-2 justify-end"><button @click="pasteModal=false" class="px-3 py-2 rounded-lg border border-metfraa-gray-300 text-sm">Cancel</button><button @click="doPaste()" class="px-3 py-2 rounded-lg bg-metfraa-blue text-white text-sm font-bold">Import</button></div>
+    </div>
+  </div>
+
+  <!-- Advance modal -->
+  <div x-show="advModal" x-cloak class="fixed inset-0 z-50 flex items-center justify-center p-4" @keydown.escape.window="advModal=false">
+    <div class="absolute inset-0 bg-black/30" @click="advModal=false"></div>
+    <div class="relative bg-white w-full max-w-md rounded-xl p-6 space-y-3">
+      <h3 class="font-bold text-metfraa-ink">Record an advance or recovery</h3>
+      <div><label class="text-xs text-metfraa-gray-500 block mb-1">Worker</label><select x-model.number="advForm.worker_id" class="w-full rounded-lg border-metfraa-gray-300 text-sm"><template x-for="w in activeWorkers" :key="w.id"><option :value="w.id" x-text="w.name+(w.code?(' · '+w.code):'')"></option></template></select></div>
+      <div class="grid grid-cols-2 gap-2">
+        <div><label class="text-xs text-metfraa-gray-500 block mb-1">Type</label><select x-model="advForm.atype" class="w-full rounded-lg border-metfraa-gray-300 text-sm"><template x-for="t in advTypes" :key="t[0]"><option :value="t[0]" x-text="t[1]"></option></template></select></div>
+        <div><label class="text-xs text-metfraa-gray-500 block mb-1">Amount (₹)</label><input type="number" step="1" x-model.number="advForm.amount" class="w-full rounded-lg border-metfraa-gray-300 text-sm"></div>
+      </div>
+      <div class="grid grid-cols-2 gap-2">
+        <div><label class="text-xs text-metfraa-gray-500 block mb-1">Date</label><input type="date" x-model="advForm.adate" class="w-full rounded-lg border-metfraa-gray-300 text-sm"></div>
+      </div>
+      <div><label class="text-xs text-metfraa-gray-500 block mb-1">Note</label><input x-model="advForm.note" placeholder="paid in cash by site in-charge" class="w-full rounded-lg border-metfraa-gray-300 text-sm"></div>
+      <p class="text-xs text-metfraa-gray-400">Deducted from the next weekly payment and closed once that week is paid.</p>
+      <div class="flex gap-2 justify-end"><button @click="advModal=false" class="px-3 py-2 rounded-lg border border-metfraa-gray-300 text-sm">Cancel</button><button @click="saveAdv()" class="px-3 py-2 rounded-lg bg-metfraa-blue text-white text-sm font-bold">Record</button></div>
+    </div>
+  </div>
+
 </div>
 
 <script>
 function siteWorks(){
   return {
-    tabs:[{id:'sites',label:'Sites'},{id:'boq',label:'BOQ & Rates'},{id:'meas',label:'Measurements'},{id:'jmr',label:'JMR'},{id:'bills',label:'RA Bills'}],
+    tabs:[{id:'sites',label:'Sites'},{id:'boq',label:'BOQ & Rates'},{id:'meas',label:'Measurements'},{id:'jmr',label:'JMR'},{id:'bills',label:'RA Bills'},{id:'labour',label:'Labour'},{id:'att',label:'Attendance'},{id:'pay',label:'Weekly Pay'},{id:'adv',label:'Advances'}],
     tab:'sites', sites:[], canEdit:false, showClosed:false,
     drawer:false, form:{},
     boqSite:0, boq:[], boqSaving:false, poBusy:false, poModal:false, poCandidates:[],
     measSite:0, meas:[], boqOpts:[], measSaving:false,
     jmrSite:0, jmrs:[], jmrAvail:0, jmrForm:{}, jmrModal:false, jmrView:null,
     billSite:0, bills:[], billModal:false, billEditId:null, billRows:[], billForm:{}, billSaving:false, billView:null,
+    // ----- payroll -----
+    paySite:0, workers:[], gangs:[],
+    wDrawer:false, wForm:{}, gDrawer:false, gForm:{}, pasteModal:false, pasteBlob:'',
+    attDate:'', attWeek:'', attRows:[], attSaving:false, attLocked:false,
+    payWeek:'', payRun:null, payruns:[],
+    advList:[], advModal:false, advForm:{}, advOnlyOpen:true, advTypes:[['advance','Cash advance'],['mess','Mess / ration / stay'],['tools','Tools / damage'],['fine','Fine / penalty'],['other','Other']],
+    get attMandays(){ return this.attRows.reduce((t,r)=>t+(r.status==='P'?1:r.status==='H'?0.5:0),0); },
+    get attOt(){ return this.attRows.reduce((t,r)=>t+(Number(r.ot_hours)||0),0); },
+    get activeWorkers(){ return this.workers.filter(w=>w.active); },
+    get payWeekLabel(){ if(!this.payRun) return ''; return (this.payRun.week_start||'')+' → '+(this.payRun.week_end||''); },
+    teamName(id){ const g=this.gangs.find(x=>x.id===id); return g?g.name:''; },
     get boqTotal(){ return this.boq.reduce((t,i)=>t+(Number(i.qty)||0)*(Number(i.rate)||0),0); },
     fmt(n){ return '₹' + (Number(n)||0).toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2}); },
     num(n){ return (Number(n)||0).toLocaleString('en-IN',{maximumFractionDigits:3}); },
@@ -479,7 +803,130 @@ function siteWorks(){
     dim(v){ return (v===''||v===null||v===undefined)?1:(Number(v)||0); },
     qtyOf(m){ return Math.round(((Number(m.nos)||1)*this.dim(m.length)*this.dim(m.breadth)*this.dim(m.depth))*10000)/10000; },
     say(m,k){ if(window.toast) toast(m,k||'success'); },
-    async init(){ await this.loadSites(); },
+    async init(){
+      this.attDate = this.today();
+      await this.loadSites();
+      this.$watch('tab', v=>this.onTab(v));
+      this.$watch('paySite', ()=>this.onPaySite());
+    },
+    onTab(v){
+      if(['labour','att','pay','adv'].includes(v)){
+        if(!this.paySite){ const s=this.sites.find(x=>x.status!=='closed')||this.sites[0]; if(s){ this.paySite=s.id; return; } }
+        this.onPaySite();
+      }
+    },
+    onPaySite(){
+      if(!this.paySite) return;
+      if(this.tab==='labour') this.loadWorkers();
+      else if(this.tab==='att') this.loadAtt();
+      else if(this.tab==='pay'){ this.payWeek=''; this.loadPay(); this.loadPayHistory(); }
+      else if(this.tab==='adv') this.loadAdv();
+      else this.loadWorkers();
+    },
+    // ----- labour master -----
+    async loadWorkers(){
+      if(!this.paySite){ this.workers=[]; this.gangs=[]; return; }
+      const r = await fetch('/projects/api/sites/'+this.paySite+'/workers');
+      if(r.ok){ const d=await r.json(); this.workers=d.workers; this.gangs=d.gangs; this.canEdit=d.can_edit; }
+    },
+    openWorker(w){ this.wForm = w ? {...w, gang_id:w.gang_id||0} : {code:'',name:'',trade:'',skill:'',wage:null,ot_rate:'',gang_id:0,phone:'',pay_ref:'',join_date:'',pf:false,esi:false,active:true}; this.wDrawer=true; },
+    async saveWorker(){
+      if(!this.wForm.name||!this.wForm.name.trim()){ this.say('Name is required','error'); return; }
+      if(!this.wForm.wage||this.wForm.wage<=0){ this.say('A fixed daily wage is required','error'); return; }
+      const r = await fetch('/projects/api/sites/'+this.paySite+'/workers',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(this.wForm)});
+      if(!r.ok){ const d=await r.json().catch(()=>({})); this.say(d.detail||'Failed','error'); return; }
+      this.wDrawer=false; await this.loadWorkers(); this.say('Saved');
+    },
+    async delWorker(w){
+      if(!confirm('Remove '+w.name+'? If they have attendance or advances they are kept but deactivated.')) return;
+      const r = await fetch('/projects/api/workers/'+w.id,{method:'DELETE'});
+      if(!r.ok){ const d=await r.json().catch(()=>({})); this.say(d.detail||'Failed','error'); return; }
+      const d=await r.json(); await this.loadWorkers(); this.say(d.deactivated?'Deactivated (history kept)':'Removed');
+    },
+    openGang(g){ this.gForm = g ? {...g} : {name:'',gtype:'gang',leader:'',phone:''}; this.gDrawer=true; },
+    async saveGang(){
+      if(!this.gForm.name||!this.gForm.name.trim()){ this.say('Team name is required','error'); return; }
+      const r = await fetch('/projects/api/sites/'+this.paySite+'/gangs',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(this.gForm)});
+      if(!r.ok){ const d=await r.json().catch(()=>({})); this.say(d.detail||'Failed','error'); return; }
+      this.gDrawer=false; await this.loadWorkers(); this.say('Saved');
+    },
+    async delGang(){
+      if(!confirm('Delete this team? Its workers become paid-directly.')) return;
+      const r = await fetch('/projects/api/gangs/'+this.gForm.id,{method:'DELETE'});
+      if(!r.ok){ this.say('Failed','error'); return; }
+      this.gDrawer=false; await this.loadWorkers(); this.say('Deleted');
+    },
+    async doPaste(){
+      const r = await fetch('/projects/api/sites/'+this.paySite+'/workers/paste',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({blob:this.pasteBlob})});
+      if(!r.ok){ const d=await r.json().catch(()=>({})); this.say(d.detail||'Failed','error'); return; }
+      const d=await r.json(); this.pasteModal=false; this.pasteBlob=''; await this.loadWorkers(); this.say(d.added+' workers added');
+    },
+    // ----- attendance -----
+    async loadAtt(){
+      if(!this.paySite){ this.attRows=[]; return; }
+      const r = await fetch('/projects/api/sites/'+this.paySite+'/attendance?date='+encodeURIComponent(this.attDate));
+      if(r.ok){ const d=await r.json(); this.attRows=d.rows; this.canEdit=d.can_edit; this.attWeek='Week '+d.week_start+' → '+d.week_end; this.attLocked=d.rows.some(x=>x.locked); }
+    },
+    markAllPresent(){ this.attRows.forEach(r=>{ if(!r.locked) r.status='P'; }); },
+    async copyPrevDay(){
+      const d0=new Date(this.attDate+'T00:00:00'); d0.setDate(d0.getDate()-1);
+      const prev=d0.toLocaleDateString('en-CA');
+      const r = await fetch('/projects/api/sites/'+this.paySite+'/attendance?date='+prev);
+      if(!r.ok){ this.say('Could not read previous day','error'); return; }
+      const d=await r.json(); const by={}; d.rows.forEach(x=>by[x.worker_id]={s:x.status,ot:x.ot_hours});
+      let n=0; this.attRows.forEach(r=>{ if(!r.locked && by[r.worker_id]){ r.status=by[r.worker_id].s; r.ot_hours=by[r.worker_id].ot||0; n++; } });
+      this.say(n+' rows copied from '+prev);
+    },
+    async saveAtt(){
+      this.attSaving=true;
+      try{
+        const rows=this.attRows.filter(r=>!r.locked).map(r=>({worker_id:r.worker_id,status:r.status,ot_hours:r.ot_hours||0}));
+        const r = await fetch('/projects/api/sites/'+this.paySite+'/attendance',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({date:this.attDate,rows:rows})});
+        if(!r.ok){ const d=await r.json().catch(()=>({})); this.say(d.detail||'Failed','error'); return; }
+        this.say('Attendance saved');
+      } finally { this.attSaving=false; }
+    },
+    // ----- weekly pay -----
+    async loadPay(){
+      if(!this.paySite){ this.payRun=null; return; }
+      const q = this.payWeek ? ('?week_start='+this.payWeek) : '';
+      const r = await fetch('/projects/api/sites/'+this.paySite+'/payrun'+q);
+      if(r.ok){ const d=await r.json(); this.payRun=d.run; this.payWeek=d.run.week_start; this.canEdit=d.can_edit; }
+    },
+    async loadPayHistory(){
+      if(!this.paySite){ this.payruns=[]; return; }
+      const r = await fetch('/projects/api/sites/'+this.paySite+'/payruns');
+      if(r.ok){ const d=await r.json(); this.payruns=d.payruns; }
+    },
+    shiftPayWeek(n){ if(!this.payWeek) return; const d=new Date(this.payWeek+'T00:00:00'); d.setDate(d.getDate()+7*n); this.payWeek=d.toLocaleDateString('en-CA'); this.loadPay(); },
+    thisPayWeek(){ this.payWeek=''; this.loadPay(); },
+    async markPaid(){
+      if(!confirm('Mark this week paid? '+this.fmt(this.payRun.totals.net)+' net. Attendance for the week locks and the advances in it are closed.')) return;
+      const r = await fetch('/projects/api/sites/'+this.paySite+'/payrun/mark-paid',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({week_start:this.payWeek})});
+      if(!r.ok){ const d=await r.json().catch(()=>({})); this.say(d.detail||'Failed','error'); return; }
+      const d=await r.json(); await this.loadPay(); await this.loadPayHistory(); this.say('Week marked paid — '+this.fmt(d.net)+' net');
+    },
+    // ----- advances -----
+    async loadAdv(){
+      if(!this.paySite){ this.advList=[]; return; }
+      // keep the worker list fresh for the add form
+      if(!this.workers.length) await this.loadWorkers();
+      const r = await fetch('/projects/api/sites/'+this.paySite+'/advances?only_open='+(this.advOnlyOpen?1:0));
+      if(r.ok){ const d=await r.json(); this.advList=d.advances; this.advTypes=d.types; this.canEdit=d.can_edit; }
+    },
+    openAdv(){ if(!this.workers.length){ this.say('Add workers first','error'); return; } this.advForm={worker_id:this.activeWorkers[0]?.id||0,atype:'advance',amount:null,adate:this.today(),note:''}; this.advModal=true; },
+    async saveAdv(){
+      if(!this.advForm.worker_id || !this.advForm.amount || this.advForm.amount<=0){ this.say('Worker and amount are required','error'); return; }
+      const r = await fetch('/projects/api/sites/'+this.paySite+'/advances',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(this.advForm)});
+      if(!r.ok){ const d=await r.json().catch(()=>({})); this.say(d.detail||'Failed','error'); return; }
+      this.advModal=false; await this.loadAdv(); this.say('Recorded');
+    },
+    async delAdv(a){
+      if(!confirm('Delete this entry?')) return;
+      const r = await fetch('/projects/api/advances/'+a.id,{method:'DELETE'});
+      if(!r.ok){ const d=await r.json().catch(()=>({})); this.say(d.detail||'Failed','error'); return; }
+      await this.loadAdv();
+    },
     async loadSites(){
       const r = await fetch('/projects/api/sites?include_closed='+(this.showClosed?1:0));
       if(r.ok){ const d=await r.json(); this.sites=d.sites; this.canEdit=d.can_edit; }

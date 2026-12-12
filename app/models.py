@@ -1855,3 +1855,91 @@ class PWBillLine(Base):
     qty = Column(Float, default=0)
     amount = Column(Float, default=0)
     sort_order = Column(Integer, default=0)
+
+
+# ====================================================================
+# Project Operations — Payroll (daily wages) : workers, teams,
+# daily attendance (muster), advances, and weekly pay runs.
+# Self-contained within the new /projects module; faithful to the
+# Site Works artifact payroll model (Sat->Fri week, P/H/A + OT).
+# ====================================================================
+
+class PWGang(Base):
+    """A team: a labour gang under a mukadam, or a labour sub-contractor
+    paid in one go."""
+    __tablename__ = "pw_gangs"
+    id = Column(Integer, primary_key=True)
+    site_id = Column(Integer, ForeignKey("pw_sites.id"), index=True, nullable=False)
+    name = Column(String(160), nullable=False)
+    gtype = Column(String(20), default="gang")       # gang / contractor
+    leader = Column(String(160))
+    phone = Column(String(40))
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+
+class PWWorker(Base):
+    __tablename__ = "pw_workers"
+    id = Column(Integer, primary_key=True)
+    site_id = Column(Integer, ForeignKey("pw_sites.id"), index=True, nullable=False)
+    code = Column(String(40))
+    name = Column(String(160), nullable=False)
+    trade = Column(String(80))
+    skill = Column(String(40))                        # skilled / semi / unskilled (free)
+    wage = Column(Float, default=0)                   # fixed daily wage (required > 0)
+    ot_rate = Column(Float, nullable=True)            # per hour; blank => wage / 8
+    gang_id = Column(Integer, ForeignKey("pw_gangs.id"), index=True)   # nullable
+    pay_to = Column(String(20), default="self")       # self / gang / contractor
+    active = Column(Boolean, default=True, nullable=False)
+    phone = Column(String(40))
+    pay_ref = Column(String(120))                     # UPI id / last 4 (no full acct)
+    join_date = Column(Date, nullable=True)
+    pf = Column(Boolean, default=False)
+    esi = Column(Boolean, default=False)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+
+class PWAttendance(Base):
+    """One row per worker per day. status P=present, H=half, A=absent."""
+    __tablename__ = "pw_attendance"
+    __table_args__ = (UniqueConstraint("site_id", "worker_id", "mdate",
+                                       name="uq_pw_att_site_worker_date"),)
+    id = Column(Integer, primary_key=True)
+    site_id = Column(Integer, ForeignKey("pw_sites.id"), index=True, nullable=False)
+    worker_id = Column(Integer, ForeignKey("pw_workers.id"), index=True, nullable=False)
+    mdate = Column(Date, index=True, nullable=False)
+    status = Column(String(2), default="A")           # P / H / A
+    ot_hours = Column(Float, default=0)
+    locked = Column(Boolean, default=False)           # set when its week is paid
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+
+class PWAdvance(Base):
+    __tablename__ = "pw_advances"
+    id = Column(Integer, primary_key=True)
+    site_id = Column(Integer, ForeignKey("pw_sites.id"), index=True, nullable=False)
+    worker_id = Column(Integer, ForeignKey("pw_workers.id"), index=True, nullable=False)
+    atype = Column(String(20), default="advance")     # advance/mess/tools/fine/other
+    amount = Column(Float, default=0)
+    adate = Column(Date, nullable=False)
+    note = Column(String(300))
+    pay_id = Column(Integer, ForeignKey("pw_pay_runs.id"), index=True)  # set when closed
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+
+class PWPayRun(Base):
+    __tablename__ = "pw_pay_runs"
+    __table_args__ = (UniqueConstraint("site_id", "week_start",
+                                       name="uq_pw_pay_site_week"),)
+    id = Column(Integer, primary_key=True)
+    site_id = Column(Integer, ForeignKey("pw_sites.id"), index=True, nullable=False)
+    week_start = Column(Date, nullable=False)         # Saturday
+    week_end = Column(Date, nullable=False)           # Friday
+    status = Column(String(20), default="draft", nullable=False)   # draft / paid
+    pf_pct = Column(Float, default=12)
+    esi_pct = Column(Float, default=0.75)
+    totals_json = Column(Text)                        # snapshot totals
+    lines_json = Column(Text)                         # snapshot lines (locked at paid)
+    generated_at = Column(DateTime, default=datetime.utcnow)
+    paid_date = Column(Date, nullable=True)
