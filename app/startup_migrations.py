@@ -490,6 +490,16 @@ PW_PAYROLL_CFG_MIGRATIONS = [
 ]
 STARTUP_MIGRATIONS = STARTUP_MIGRATIONS + PW_PAYROLL_CFG_MIGRATIONS
 
+# Project Operations full port: per-site rates, site dates, bill receipts.
+PW_SITEWORKS_FULL_MIGRATIONS = [
+    "ALTER TABLE pw_sites ADD COLUMN IF NOT EXISTS own_rates BOOLEAN DEFAULT FALSE",
+    "ALTER TABLE pw_sites ADD COLUMN IF NOT EXISTS rates_json TEXT",
+    "ALTER TABLE pw_sites ADD COLUMN IF NOT EXISTS start_date DATE",
+    "ALTER TABLE pw_sites ADD COLUMN IF NOT EXISTS end_date DATE",
+    "ALTER TABLE pw_bills ADD COLUMN IF NOT EXISTS received DOUBLE PRECISION DEFAULT 0",
+]
+STARTUP_MIGRATIONS = STARTUP_MIGRATIONS + PW_SITEWORKS_FULL_MIGRATIONS
+
 
 def run_startup_migrations() -> None:
     """Apply pending column additions. Runs on every startup — safe.

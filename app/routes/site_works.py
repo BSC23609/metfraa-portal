@@ -19,7 +19,7 @@ from ..deps import get_current_user
 from datetime import date as _date
 from ..models import (Employee, PWSite, PWBoqItem, PWJmr, PWMeasurement,
                       PWBill, PWBillLine, PWGang, PWWorker, PWAttendance,
-                      PWAdvance, PWPayRun)
+                      PWAdvance, PWPayRun, PWConfig, PWDpr, PWChk)
 
 router = APIRouter(prefix="/projects", tags=["site-works"])
 log = logging.getLogger("site_works")
@@ -34,7 +34,8 @@ def _ensure():
     if _ENSURED:
         return
     for m in (PWSite, PWBoqItem, PWJmr, PWMeasurement, PWBill, PWBillLine,
-              PWGang, PWWorker, PWAttendance, PWAdvance, PWPayRun):
+              PWGang, PWWorker, PWAttendance, PWAdvance, PWPayRun,
+              PWConfig, PWDpr, PWChk):
         try:
             m.__table__.create(bind=engine, checkfirst=True)
         except Exception as e:  # pragma: no cover
@@ -82,6 +83,8 @@ def _site_json(s: PWSite) -> dict:
         "pf_pct": (s.pf_pct if s.pf_pct is not None else 12),
         "esi_pct": (s.esi_pct if s.esi_pct is not None else 0.75),
         "week_start_dow": (s.week_start_dow if s.week_start_dow is not None else 5),
+        "start_date": s.start_date.isoformat() if s.start_date else "",
+        "end_date": s.end_date.isoformat() if s.end_date else "",
         "has_po": bool(s.po_content), "po_filename": s.po_filename or "",
     }
 
@@ -139,6 +142,10 @@ async def api_site_save(request: Request, user: Employee = Depends(get_current_u
         s.week_start_dow = dow if 0 <= dow <= 6 else 5
     elif not sid:
         s.week_start_dow = 5
+    if "start_date" in b:
+        s.start_date = _pdate_opt(b.get("start_date"))
+    if "end_date" in b:
+        s.end_date = _pdate_opt(b.get("end_date"))
     db.commit()
     return {"ok": True, "id": s.id}
 
@@ -1238,3 +1245,161 @@ def api_payruns_list(sid: int, user: Employee = Depends(get_current_user),
                     "paid_date": r.paid_date.isoformat() if r.paid_date else "",
                     "workers": tot.get("workers", 0), "net": tot.get("net", 0)})
     return {"payruns": out}
+
+
+# ==================================================================== #
+#  SETUP / CONFIG — firm, trades, machines, statutory, rates           #
+# ==================================================================== #
+
+TRADES_DEFAULT = ["Mason", "Bar bender", "Carpenter", "Fitter", "Welder", "Rigger",
+                  "Painter", "Plumber", "Electrician", "Operator", "Driver", "Helper",
+                  "Supervisor", "Safety steward"]
+MACHINES_DEFAULT = ["JCB / Backhoe", "Excavator", "Hydra crane", "Mobile crane",
+                    "Transit mixer", "Concrete pump", "Needle vibrator",
+                    "Plate compactor", "Roller", "Boom lift / Manlift",
+                    "Welding machine", "DG set", "Tractor / Tipper"]
+
+
+def _get_config(db: Session) -> PWConfig:
+    c = db.query(PWConfig).filter(PWConfig.id == 1).first()
+    if not c:
+        c = PWConfig(id=1, trades="\n".join(TRADES_DEFAULT),
+                     machines="\n".join(MACHINES_DEFAULT), pf_pct=12, esi_pct=0.75)
+        db.add(c)
+        db.commit()
+    return c
+
+
+def _lines(text, fallback):
+    if not text:
+        return list(fallback)
+    out = [x.strip() for x in str(text).splitlines() if x.strip()]
+    return out or list(fallback)
+
+
+def _cfg_trades(db):
+    return _lines(_get_config(db).trades, TRADES_DEFAULT)
+
+
+def _cfg_machines(db):
+    return _lines(_get_config(db).machines, MACHINES_DEFAULT)
+
+
+def _parse_rates(txt):
+    import json as _json
+    try:
+        r = _json.loads(txt) if txt else {}
+    except Exception:
+        r = {}
+    r.setdefault("trades", {})
+    r.setdefault("machines", {})
+    r.setdefault("ot_rate", 0)
+    r.setdefault("ot_bill", 0)
+    return r
+
+
+def _default_rates(db):
+    return _parse_rates(_get_config(db).rates_json)
+
+
+def _site_rates(db, s: PWSite):
+    """Effective rates for a site: its own if own_rates, else module default."""
+    if s and s.own_rates and s.rates_json:
+        return _parse_rates(s.rates_json)
+    return _default_rates(db)
+
+
+def _config_json(db) -> dict:
+    c = _get_config(db)
+    return {"company_name": c.company_name or "", "company_address": c.company_address or "",
+            "gstin": c.gstin or "", "pan": c.pan or "",
+            "trades": _cfg_trades(db), "machines": _cfg_machines(db),
+            "pf_pct": (c.pf_pct if c.pf_pct is not None else 12),
+            "esi_pct": (c.esi_pct if c.esi_pct is not None else 0.75),
+            "rates": _default_rates(db)}
+
+
+@router.get("/api/config")
+def api_config(user: Employee = Depends(get_current_user), db: Session = Depends(get_db)):
+    _guard(db, user); _ensure()
+    return {"config": _config_json(db), "can_edit": _can_edit(db, user)}
+
+
+@router.post("/api/config")
+async def api_config_save(request: Request, user: Employee = Depends(get_current_user),
+                          db: Session = Depends(get_db)):
+    _guard(db, user); _ensure()
+    if not _can_edit(db, user):
+        raise HTTPException(status_code=403, detail="Read-only access")
+    b = await request.json()
+    c = _get_config(db)
+    section = b.get("section") or "company"
+    import json as _json
+    if section == "company":
+        c.company_name = (b.get("company_name") or "").strip()
+        c.company_address = (b.get("company_address") or "").strip()
+        c.gstin = (b.get("gstin") or "").strip()
+        c.pan = (b.get("pan") or "").strip()
+    elif section == "lists":
+        tr = b.get("trades")
+        mc = b.get("machines")
+        if isinstance(tr, list):
+            tr = "\n".join(str(x).strip() for x in tr if str(x).strip())
+        if isinstance(mc, list):
+            mc = "\n".join(str(x).strip() for x in mc if str(x).strip())
+        c.trades = tr or ""
+        c.machines = mc or ""
+    elif section == "statutory":
+        c.pf_pct = _num(b.get("pf_pct"), 12)
+        c.esi_pct = _num(b.get("esi_pct"), 0.75)
+    elif section == "rates":
+        c.rates_json = _json.dumps(_clean_rates(b.get("rates") or {}))
+    else:
+        raise HTTPException(status_code=400, detail="Unknown section")
+    db.commit()
+    return {"ok": True}
+
+
+def _clean_rates(r: dict) -> dict:
+    out = {"trades": {}, "machines": {},
+           "ot_rate": _num((r or {}).get("ot_rate"), 0),
+           "ot_bill": _num((r or {}).get("ot_bill"), 0)}
+    for t, v in ((r or {}).get("trades") or {}).items():
+        pay = _num((v or {}).get("pay"), 0)
+        bill = _num((v or {}).get("bill"), 0)
+        if pay or bill:
+            out["trades"][t] = {"pay": pay, "bill": bill}
+    for m, v in ((r or {}).get("machines") or {}).items():
+        cost = _num((v or {}).get("cost"), 0)
+        bill = _num((v or {}).get("bill"), 0)
+        if cost or bill:
+            out["machines"][m] = {"cost": cost, "bill": bill}
+    return out
+
+
+@router.get("/api/sites/{sid}/rates")
+def api_site_rates(sid: int, user: Employee = Depends(get_current_user),
+                   db: Session = Depends(get_db)):
+    _guard(db, user); _ensure()
+    s = _site_or_404(db, sid)
+    return {"own_rates": bool(s.own_rates), "rates": _site_rates(db, s),
+            "default_rates": _default_rates(db),
+            "trades": _cfg_trades(db), "machines": _cfg_machines(db),
+            "can_edit": _can_edit(db, user)}
+
+
+@router.post("/api/sites/{sid}/rates")
+async def api_site_rates_save(sid: int, request: Request,
+                              user: Employee = Depends(get_current_user),
+                              db: Session = Depends(get_db)):
+    _guard(db, user); _ensure()
+    if not _can_edit(db, user):
+        raise HTTPException(status_code=403, detail="Read-only access")
+    s = _site_or_404(db, sid)
+    b = await request.json()
+    import json as _json
+    s.own_rates = bool(b.get("own_rates"))
+    if s.own_rates:
+        s.rates_json = _json.dumps(_clean_rates(b.get("rates") or {}))
+    db.commit()
+    return {"ok": True}

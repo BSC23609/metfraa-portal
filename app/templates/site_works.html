@@ -58,6 +58,7 @@
               <td class="py-2 px-3"><span class="text-xs font-semibold" :class="s.status==='closed'?'text-metfraa-gray-400':'text-green-700'" x-text="s.status==='closed'?'Closed':'Open'"></span></td>
               <td class="py-2 px-3 text-right whitespace-nowrap" x-show="canEdit">
                 <button @click="editSite(s)" class="px-2 py-1 text-xs font-bold text-metfraa-blue">Edit</button>
+                <button @click="openRates(s)" class="px-2 py-1 text-xs font-bold text-metfraa-blue">Rates</button>
                 <button @click="delSite(s)" class="px-2 py-1 text-xs font-bold text-red-600">Remove</button>
               </td>
             </tr>
@@ -477,6 +478,10 @@
           </div>
           <p class="text-xs text-metfraa-gray-400 mt-1">PF and ESI are applied only to workers marked PF / ESI. The pay week runs 7 days from the chosen day.</p>
         </div>
+        <div class="grid grid-cols-2 gap-2">
+          <div><label class="text-xs text-metfraa-gray-500 block mb-1">Start date</label><input type="date" x-model="form.start_date" class="w-full rounded-lg border-metfraa-gray-300 text-sm"></div>
+          <div><label class="text-xs text-metfraa-gray-500 block mb-1">End date</label><input type="date" x-model="form.end_date" class="w-full rounded-lg border-metfraa-gray-300 text-sm"></div>
+        </div>
         <label class="flex items-center gap-2 text-sm text-metfraa-gray-700" x-show="form.id"><input type="checkbox" :checked="form.status==='closed'" @change="form.status=$event.target.checked?'closed':'open'" class="rounded border-metfraa-gray-300"> Closed</label>
         <button @click="saveSite()" class="w-full py-2.5 rounded-lg bg-metfraa-blue text-white text-sm font-bold">Save</button>
       </div>
@@ -725,6 +730,118 @@
     </div>
   </div>
 
+  <!-- ============ SETUP ============ -->
+  <div x-show="tab === 'setup'" class="space-y-6 max-w-3xl">
+    <!-- Firm details -->
+    <div class="bg-white rounded-xl border border-metfraa-gray-200 p-5">
+      <div class="font-bold text-metfraa-ink mb-1">Your firm</div>
+      <p class="text-xs text-metfraa-gray-500 mb-3">Appears on JMR and bill headers.</p>
+      <div class="grid grid-cols-2 gap-3">
+        <div class="col-span-2"><label class="text-xs text-metfraa-gray-500 block mb-1">Firm name</label><input x-model="cfg.company_name" :disabled="!canEdit" class="w-full rounded-lg border-metfraa-gray-300 text-sm"></div>
+        <div class="col-span-2"><label class="text-xs text-metfraa-gray-500 block mb-1">Address</label><input x-model="cfg.company_address" :disabled="!canEdit" class="w-full rounded-lg border-metfraa-gray-300 text-sm"></div>
+        <div><label class="text-xs text-metfraa-gray-500 block mb-1">GSTIN</label><input x-model="cfg.gstin" :disabled="!canEdit" class="w-full rounded-lg border-metfraa-gray-300 text-sm"></div>
+        <div><label class="text-xs text-metfraa-gray-500 block mb-1">PAN</label><input x-model="cfg.pan" :disabled="!canEdit" class="w-full rounded-lg border-metfraa-gray-300 text-sm"></div>
+      </div>
+      <button x-show="canEdit" @click="saveCompany()" class="mt-3 px-4 py-2 rounded-lg bg-metfraa-blue text-white text-sm font-bold">Save firm details</button>
+    </div>
+
+    <!-- Trades & machines -->
+    <div class="bg-white rounded-xl border border-metfraa-gray-200 p-5">
+      <div class="font-bold text-metfraa-ink mb-1">Trades &amp; machinery</div>
+      <p class="text-xs text-metfraa-gray-500 mb-3">One per line. Trades become the muster boxes on the daily report; machinery becomes the plant rows.</p>
+      <div class="grid grid-cols-2 gap-3">
+        <div><label class="text-xs text-metfraa-gray-500 block mb-1">Trades</label><textarea x-model="cfgTrades" rows="8" :disabled="!canEdit" class="w-full rounded-lg border-metfraa-gray-300 text-sm font-mono"></textarea></div>
+        <div><label class="text-xs text-metfraa-gray-500 block mb-1">Plant &amp; machinery</label><textarea x-model="cfgMachines" rows="8" :disabled="!canEdit" class="w-full rounded-lg border-metfraa-gray-300 text-sm font-mono"></textarea></div>
+      </div>
+      <button x-show="canEdit" @click="saveLists()" class="mt-3 px-4 py-2 rounded-lg bg-metfraa-blue text-white text-sm font-bold">Save lists</button>
+    </div>
+
+    <!-- Statutory defaults -->
+    <div class="bg-white rounded-xl border border-metfraa-gray-200 p-5">
+      <div class="font-bold text-metfraa-ink mb-1">Statutory deductions (defaults)</div>
+      <p class="text-xs text-metfraa-gray-500 mb-3">New sites start from these. Applied only to workers ticked PF / ESI; each site can override in its own settings.</p>
+      <div class="grid grid-cols-2 gap-3 max-w-sm">
+        <div><label class="text-xs text-metfraa-gray-500 block mb-1">PF % of basic</label><input type="number" step="0.01" x-model.number="cfg.pf_pct" :disabled="!canEdit" class="w-full rounded-lg border-metfraa-gray-300 text-sm"></div>
+        <div><label class="text-xs text-metfraa-gray-500 block mb-1">ESI % of gross</label><input type="number" step="0.01" x-model.number="cfg.esi_pct" :disabled="!canEdit" class="w-full rounded-lg border-metfraa-gray-300 text-sm"></div>
+      </div>
+      <button x-show="canEdit" @click="saveStatutory()" class="mt-3 px-4 py-2 rounded-lg bg-metfraa-blue text-white text-sm font-bold">Save</button>
+    </div>
+
+    <!-- Default rates -->
+    <div class="bg-white rounded-xl border border-metfraa-gray-200 p-5">
+      <div class="font-bold text-metfraa-ink mb-1">Default wage &amp; hire rates</div>
+      <p class="text-xs text-metfraa-gray-500 mb-3">What you pay per manday / machine-hour, and what you bill the client on daywork. New sites start from these; each site can keep its own (Sites &rarr; Rates).</p>
+      <div class="overflow-x-auto">
+        <table class="w-full text-sm">
+          <thead class="text-metfraa-gray-500"><tr class="text-left"><th class="py-1 font-semibold">Trade</th><th class="py-1 font-semibold text-right">You pay /day</th><th class="py-1 font-semibold text-right">You bill /day</th></tr></thead>
+          <tbody>
+            <template x-for="t in cfgTradeList" :key="t">
+              <tr class="border-t border-metfraa-gray-100"><td class="py-1" x-text="t"></td>
+                <td class="py-1 text-right"><input type="number" step="1" :value="rateFor(cfgRates.trades,t,'pay')" @input="setRate(cfgRates.trades,t,'pay',$event.target.value)" :disabled="!canEdit" class="w-24 rounded border-metfraa-gray-300 text-sm text-right"></td>
+                <td class="py-1 text-right"><input type="number" step="1" :value="rateFor(cfgRates.trades,t,'bill')" @input="setRate(cfgRates.trades,t,'bill',$event.target.value)" :disabled="!canEdit" class="w-24 rounded border-metfraa-gray-300 text-sm text-right"></td></tr>
+            </template>
+          </tbody>
+        </table>
+      </div>
+      <div class="grid grid-cols-2 gap-3 max-w-sm mt-3">
+        <div><label class="text-xs text-metfraa-gray-500 block mb-1">OT you pay /hr</label><input type="number" step="1" x-model.number="cfgRates.ot_rate" :disabled="!canEdit" class="w-full rounded-lg border-metfraa-gray-300 text-sm"></div>
+        <div><label class="text-xs text-metfraa-gray-500 block mb-1">OT you bill /hr</label><input type="number" step="1" x-model.number="cfgRates.ot_bill" :disabled="!canEdit" class="w-full rounded-lg border-metfraa-gray-300 text-sm"></div>
+      </div>
+      <div class="font-semibold text-metfraa-ink text-sm mt-4 mb-1">Plant &amp; machinery — per hour</div>
+      <div class="overflow-x-auto">
+        <table class="w-full text-sm">
+          <thead class="text-metfraa-gray-500"><tr class="text-left"><th class="py-1 font-semibold">Machine</th><th class="py-1 font-semibold text-right">Cost /hr</th><th class="py-1 font-semibold text-right">You bill /hr</th></tr></thead>
+          <tbody>
+            <template x-for="m in cfgMachineList" :key="m">
+              <tr class="border-t border-metfraa-gray-100"><td class="py-1" x-text="m"></td>
+                <td class="py-1 text-right"><input type="number" step="1" :value="rateFor(cfgRates.machines,m,'cost')" @input="setRate(cfgRates.machines,m,'cost',$event.target.value)" :disabled="!canEdit" class="w-24 rounded border-metfraa-gray-300 text-sm text-right"></td>
+                <td class="py-1 text-right"><input type="number" step="1" :value="rateFor(cfgRates.machines,m,'bill')" @input="setRate(cfgRates.machines,m,'bill',$event.target.value)" :disabled="!canEdit" class="w-24 rounded border-metfraa-gray-300 text-sm text-right"></td></tr>
+            </template>
+          </tbody>
+        </table>
+      </div>
+      <button x-show="canEdit" @click="saveDefRates()" class="mt-3 px-4 py-2 rounded-lg bg-metfraa-blue text-white text-sm font-bold">Save default rates</button>
+    </div>
+  </div>
+
+  <!-- Per-site rates drawer -->
+  <div x-show="ratesDrawer" x-cloak class="fixed inset-0 z-50 flex justify-end" @keydown.escape.window="ratesDrawer=false">
+    <div class="absolute inset-0 bg-black/30" @click="ratesDrawer=false"></div>
+    <div class="relative bg-white w-full max-w-lg h-full overflow-y-auto p-6 space-y-3">
+      <div class="flex items-center justify-between"><h3 class="font-bold text-metfraa-ink">Site rates</h3><button @click="ratesDrawer=false" class="text-metfraa-gray-400">✕</button></div>
+      <label class="flex items-center gap-2 text-sm text-metfraa-gray-700"><input type="checkbox" x-model="ratesOwn" :disabled="!canEdit" class="rounded border-metfraa-gray-300"> This site keeps its own rates (otherwise it uses the defaults)</label>
+      <template x-if="ratesOwn">
+        <div class="space-y-3">
+          <table class="w-full text-sm">
+            <thead class="text-metfraa-gray-500"><tr class="text-left"><th class="py-1 font-semibold">Trade</th><th class="py-1 font-semibold text-right">Pay /day</th><th class="py-1 font-semibold text-right">Bill /day</th></tr></thead>
+            <tbody>
+              <template x-for="t in ratesTradeList" :key="t">
+                <tr class="border-t border-metfraa-gray-100"><td class="py-1" x-text="t"></td>
+                  <td class="py-1 text-right"><input type="number" step="1" :value="rateFor(ratesData.trades,t,'pay')" @input="setRate(ratesData.trades,t,'pay',$event.target.value)" :disabled="!canEdit" class="w-24 rounded border-metfraa-gray-300 text-sm text-right"></td>
+                  <td class="py-1 text-right"><input type="number" step="1" :value="rateFor(ratesData.trades,t,'bill')" @input="setRate(ratesData.trades,t,'bill',$event.target.value)" :disabled="!canEdit" class="w-24 rounded border-metfraa-gray-300 text-sm text-right"></td></tr>
+              </template>
+            </tbody>
+          </table>
+          <div class="grid grid-cols-2 gap-3">
+            <div><label class="text-xs text-metfraa-gray-500 block mb-1">OT pay /hr</label><input type="number" step="1" x-model.number="ratesData.ot_rate" class="w-full rounded-lg border-metfraa-gray-300 text-sm"></div>
+            <div><label class="text-xs text-metfraa-gray-500 block mb-1">OT bill /hr</label><input type="number" step="1" x-model.number="ratesData.ot_bill" class="w-full rounded-lg border-metfraa-gray-300 text-sm"></div>
+          </div>
+          <div class="font-semibold text-metfraa-ink text-sm">Machinery /hr</div>
+          <table class="w-full text-sm">
+            <tbody>
+              <template x-for="m in ratesMachineList" :key="m">
+                <tr class="border-t border-metfraa-gray-100"><td class="py-1" x-text="m"></td>
+                  <td class="py-1 text-right"><input type="number" step="1" :value="rateFor(ratesData.machines,m,'cost')" @input="setRate(ratesData.machines,m,'cost',$event.target.value)" placeholder="cost" class="w-20 rounded border-metfraa-gray-300 text-sm text-right"></td>
+                  <td class="py-1 text-right"><input type="number" step="1" :value="rateFor(ratesData.machines,m,'bill')" @input="setRate(ratesData.machines,m,'bill',$event.target.value)" placeholder="bill" class="w-20 rounded border-metfraa-gray-300 text-sm text-right"></td></tr>
+              </template>
+            </tbody>
+          </table>
+        </div>
+      </template>
+      <button x-show="canEdit" @click="saveRatesSite()" class="w-full py-2.5 rounded-lg bg-metfraa-blue text-white text-sm font-bold">Save site rates</button>
+    </div>
+  </div>
+
   <!-- Worker drawer -->
   <div x-show="wDrawer" x-cloak class="fixed inset-0 z-50 flex justify-end" @keydown.escape.window="wDrawer=false">
     <div class="absolute inset-0 bg-black/30" @click="wDrawer=false"></div>
@@ -802,10 +919,10 @@
 function siteWorks(){
   return {
     mode:'mgmt',
-    mgmtTabs:[{id:'sites',label:'Sites'},{id:'boq',label:'BOQ & Rates'},{id:'meas',label:'Measurements'},{id:'jmr',label:'JMR'},{id:'bills',label:'RA Bills'}],
-    wageTabs:[{id:'labour',label:'Labour'},{id:'att',label:'Attendance'},{id:'pay',label:'Weekly Pay'},{id:'adv',label:'Advances'}],
+    mgmtTabs:[{id:'meas',label:'Measurements'},{id:'jmr',label:'JMR'},{id:'bills',label:'RA Bills'},{id:'boq',label:'BOQ & Rates'},{id:'sites',label:'Sites'},{id:'setup',label:'Setup'}],
+    wageTabs:[{id:'att',label:'Attendance'},{id:'pay',label:'Weekly Pay'},{id:'labour',label:'Labour master'},{id:'adv',label:'Advances'},{id:'setup',label:'Setup'}],
     get tabs(){ return this.mode==='wages' ? this.wageTabs : this.mgmtTabs; },
-    setMode(m){ this.mode=m; this.tab = (m==='wages' ? 'labour' : 'sites'); },
+    setMode(m){ this.mode=m; this.tab = (m==='wages' ? 'att' : 'sites'); },
     tab:'sites', sites:[], canEdit:false, showClosed:false,
     drawer:false, form:{},
     boqSite:0, boq:[], boqSaving:false, poBusy:false, poModal:false, poCandidates:[],
@@ -818,6 +935,10 @@ function siteWorks(){
     attDate:'', attWeek:'', attRows:[], attSaving:false, attLocked:false,
     payWeek:'', payRun:null, payruns:[],
     advList:[], advModal:false, advForm:{}, advOnlyOpen:true, advTypes:[['advance','Cash advance'],['mess','Mess / ration / stay'],['tools','Tools / damage'],['fine','Fine / penalty'],['other','Other']],
+    // ----- setup / config -----
+    cfg:{company_name:'',company_address:'',gstin:'',pan:'',pf_pct:12,esi_pct:0.75}, cfgTrades:'', cfgMachines:'', cfgRates:{trades:{},machines:{},ot_rate:0,ot_bill:0}, cfgTradeList:[], cfgMachineList:[], cfgLoaded:false,
+    // per-site rates drawer
+    ratesDrawer:false, ratesSite:0, ratesOwn:false, ratesData:{trades:{},machines:{},ot_rate:0,ot_bill:0}, ratesTradeList:[], ratesMachineList:[],
     get attMandays(){ return this.attRows.reduce((t,r)=>t+(r.status==='P'?1:r.status==='H'?0.5:0),0); },
     get attOt(){ return this.attRows.reduce((t,r)=>t+(Number(r.ot_hours)||0),0); },
     get activeWorkers(){ return this.workers.filter(w=>w.active); },
@@ -840,6 +961,7 @@ function siteWorks(){
       this.$watch('paySite', ()=>this.onPaySite());
     },
     onTab(v){
+      if(v==='setup'){ this.loadConfig(); return; }
       if(['labour','att','pay','adv'].includes(v)){
         if(!this.paySite){ const s=this.sites.find(x=>x.status!=='closed')||this.sites[0]; if(s){ this.paySite=s.id; return; } }
         this.onPaySite();
@@ -957,12 +1079,50 @@ function siteWorks(){
       if(!r.ok){ const d=await r.json().catch(()=>({})); this.say(d.detail||'Failed','error'); return; }
       await this.loadAdv();
     },
+    // ----- setup / config -----
+    rateFor(obj,key,sub){ obj[key]=obj[key]||{}; return obj[key][sub]!=null?obj[key][sub]:''; },
+    setRate(obj,key,sub,val){ obj[key]=obj[key]||{}; obj[key][sub]=(val===''?0:Number(val)); },
+    async loadConfig(){
+      const r = await fetch('/projects/api/config');
+      if(!r.ok) return;
+      const d = await r.json(); const c=d.config;
+      this.cfg={company_name:c.company_name,company_address:c.company_address,gstin:c.gstin,pan:c.pan,pf_pct:c.pf_pct,esi_pct:c.esi_pct};
+      this.cfgTrades=(c.trades||[]).join('\n'); this.cfgMachines=(c.machines||[]).join('\n');
+      this.cfgTradeList=c.trades||[]; this.cfgMachineList=c.machines||[];
+      this.cfgRates=c.rates||{trades:{},machines:{},ot_rate:0,ot_bill:0};
+      this.canEdit=d.can_edit; this.cfgLoaded=true;
+    },
+    async saveCfg(section,payload){
+      const r = await fetch('/projects/api/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({section,...payload})});
+      if(!r.ok){ const d=await r.json().catch(()=>({})); this.say(d.detail||'Failed','error'); return false; }
+      this.say('Saved'); return true;
+    },
+    saveCompany(){ this.saveCfg('company',this.cfg); },
+    async saveLists(){ if(await this.saveCfg('lists',{trades:this.cfgTrades,machines:this.cfgMachines})) await this.loadConfig(); },
+    saveStatutory(){ this.saveCfg('statutory',{pf_pct:this.cfg.pf_pct,esi_pct:this.cfg.esi_pct}); },
+    saveDefRates(){ this.saveCfg('rates',{rates:this.cfgRates}); },
+    // per-site rates drawer
+    async openRates(s){
+      this.ratesSite=s.id;
+      const r = await fetch('/projects/api/sites/'+s.id+'/rates');
+      if(!r.ok){ this.say('Failed','error'); return; }
+      const d=await r.json();
+      this.ratesOwn=d.own_rates; this.ratesData=JSON.parse(JSON.stringify(d.own_rates?d.rates:d.default_rates));
+      this.ratesData.trades=this.ratesData.trades||{}; this.ratesData.machines=this.ratesData.machines||{};
+      this.ratesTradeList=d.trades||[]; this.ratesMachineList=d.machines||[];
+      this.ratesDrawer=true;
+    },
+    async saveRatesSite(){
+      const r = await fetch('/projects/api/sites/'+this.ratesSite+'/rates',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({own_rates:this.ratesOwn,rates:this.ratesData})});
+      if(!r.ok){ const d=await r.json().catch(()=>({})); this.say(d.detail||'Failed','error'); return; }
+      this.ratesDrawer=false; this.say('Rates saved');
+    },
     async loadSites(){
       const r = await fetch('/projects/api/sites?include_closed='+(this.showClosed?1:0));
       if(r.ok){ const d=await r.json(); this.sites=d.sites; this.canEdit=d.can_edit; }
     },
     editSite(s){
-      this.form = s ? {...s} : {name:'',client:'',wo_no:'',location:'',status:'open',retention_pct:5,cess_pct:1,tds_pct:2,gst_pct:18,pf_pct:12,esi_pct:0.75,week_start_dow:5};
+      this.form = s ? {...s} : {name:'',client:'',wo_no:'',location:'',status:'open',retention_pct:5,cess_pct:1,tds_pct:2,gst_pct:18,pf_pct:12,esi_pct:0.75,week_start_dow:5,start_date:'',end_date:''};
       this.drawer = true;
     },
     async saveSite(){

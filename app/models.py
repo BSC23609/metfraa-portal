@@ -1774,6 +1774,12 @@ class PWSite(Base):
     pf_pct = Column(Float, default=12)
     esi_pct = Column(Float, default=0.75)
     week_start_dow = Column(Integer, default=5)   # Mon=0 .. Sun=6 ; 5 = Saturday
+    # Per-site daywork/hire rate override (Setup): own_rates true => use rates_json,
+    # else fall back to the module default rates in pw_config.
+    own_rates = Column(Boolean, default=False)
+    rates_json = Column(Text)        # {"trades":{t:{pay,bill}},"machines":{m:{cost,bill}},"ot_rate":,"ot_bill":}
+    start_date = Column(Date, nullable=True)   # mobilisation / site start
+    end_date = Column(Date, nullable=True)     # contractual end
     po_filename = Column(String(255))
     po_content = Column(LargeBinary)
     created_at = Column(DateTime, default=datetime.utcnow)
@@ -1843,6 +1849,7 @@ class PWBill(Base):
     tds_pct = Column(Float, default=2)
     gst_pct = Column(Float, default=18)
     advance_recovery = Column(Float, default=0)
+    received = Column(Float, default=0)   # payment received against this bill (for dashboard)
     remarks = Column(Text)
     created_at = Column(DateTime, default=datetime.utcnow)
     approved_at = Column(DateTime)
@@ -1947,3 +1954,65 @@ class PWPayRun(Base):
     lines_json = Column(Text)                         # snapshot lines (locked at paid)
     generated_at = Column(DateTime, default=datetime.utcnow)
     paid_date = Column(Date, nullable=True)
+
+
+# ====================================================================
+# Project Operations — Setup/config, Daily report (DPR) and
+# Mobilisation checklist. Completes the Site Works artifact port.
+# ====================================================================
+
+class PWConfig(Base):
+    """Single-row (id=1) module config: firm details, trade/machine lists,
+    default statutory % and default daywork/hire rates."""
+    __tablename__ = "pw_config"
+    id = Column(Integer, primary_key=True)
+    company_name = Column(String(200))
+    company_address = Column(String(400))
+    gstin = Column(String(40))
+    pan = Column(String(40))
+    trades = Column(Text)        # one per line
+    machines = Column(Text)      # one per line
+    pf_pct = Column(Float, default=12)
+    esi_pct = Column(Float, default=0.75)
+    rates_json = Column(Text)    # default rates {"trades":{},"machines":{},"ot_rate":,"ot_bill":}
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+
+class PWDpr(Base):
+    """Daily site report (DPR) — one per site per date."""
+    __tablename__ = "pw_dpr"
+    __table_args__ = (UniqueConstraint("site_id", "ddate", name="uq_pw_dpr_site_date"),)
+    id = Column(Integer, primary_key=True)
+    site_id = Column(Integer, ForeignKey("pw_sites.id"), index=True, nullable=False)
+    ddate = Column(Date, index=True, nullable=False)
+    labour_json = Column(Text)       # {trade: count}
+    ot_total = Column(Float, default=0)
+    machines_json = Column(Text)     # [{name, hours}]
+    activities_json = Column(Text)   # [{boq_item_id, desc, qty, unit, location}]
+    materials_json = Column(Text)    # [{item, qty, unit, challan, supplier}]
+    night = Column(Float, default=0)
+    shift_hours = Column(String(40))
+    weather = Column(String(120))
+    visitors = Column(String(300))
+    remarks = Column(Text)
+    hindrance = Column(Text)
+    safety = Column(Text)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+
+class PWChk(Base):
+    """Mobilisation checklist item (per site)."""
+    __tablename__ = "pw_chk"
+    id = Column(Integer, primary_key=True)
+    site_id = Column(Integer, ForeignKey("pw_sites.id"), index=True, nullable=False)
+    sr = Column(Integer, default=0)
+    title = Column(String(200), nullable=False)
+    detail = Column(Text)
+    category = Column(String(80), default="Other")
+    owner = Column(String(120))
+    due = Column(Date, nullable=True)
+    ref = Column(String(160))
+    critical = Column(Boolean, default=False)   # blocks mobilisation
+    status = Column(String(20), default="pending")  # pending/doing/done/na
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
