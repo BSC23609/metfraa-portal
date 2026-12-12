@@ -72,7 +72,7 @@ def page(request: Request, user: Employee = Depends(get_current_user),
     cfg = _get_config(db)
     return templates.TemplateResponse(request, "site_works.html",
                                       {"user": user, "wages_only": False,
-                                       "show_peb": bool(cfg.show_peb) if cfg.show_peb is not None else True})
+                                       "show_peb": bool(cfg.show_peb)})
 
 
 @router.get("/wages", response_class=HTMLResponse)
@@ -1331,7 +1331,7 @@ def _config_json(db) -> dict:
             "pf_pct": (c.pf_pct if c.pf_pct is not None else 12),
             "esi_pct": (c.esi_pct if c.esi_pct is not None else 0.75),
             "rates": _default_rates(db),
-            "show_peb": (bool(c.show_peb) if c.show_peb is not None else True)}
+            "show_peb": bool(c.show_peb)}
 
 
 @router.get("/api/config")
