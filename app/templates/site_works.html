@@ -1299,6 +1299,15 @@
 
   <!-- ============ SETUP ============ -->
   <div x-show="tab === 'setup'" class="space-y-6 max-w-3xl">
+    <!-- Dec 2026 seed -->
+    <div x-show="canEdit" class="bg-white rounded-xl border border-metfraa-gray-200 p-5">
+      <div class="font-bold text-metfraa-ink mb-1">Seed December 2026 data</div>
+      <p class="text-xs text-metfraa-gray-500 mb-3">Loads the sites, contractors/vendors and the open contractor &amp; supplier bills from the weekly-payment workbook (weeks 04-12 and 11-12-2026) into Daily Wages. Safe to run more than once — it skips anything already there.</p>
+      <div class="flex items-center gap-3">
+        <button @click="seedDec()" :disabled="seedBusy" class="px-4 py-2 rounded-lg bg-metfraa-blue text-white text-sm font-bold" x-text="seedBusy?'Seeding…':'Run seed'"></button>
+        <span x-show="seedMsg" class="text-sm text-metfraa-gray-600" x-text="seedMsg"></span>
+      </div>
+    </div>
     <!-- Firm details -->
     <div class="bg-white rounded-xl border border-metfraa-gray-200 p-5">
       <div class="font-bold text-metfraa-ink mb-1">Your firm</div>
@@ -1692,6 +1701,18 @@ function siteWorks(){
       await this.loadAdv();
     },
     // ----- setup / config -----
+    seedBusy:false, seedMsg:'',
+    async seedDec(){
+      if(!confirm('Load the December 2026 sites, vendors and open bills into Daily Wages? Safe to run again — duplicates are skipped.')) return;
+      this.seedBusy=true; this.seedMsg='';
+      try{
+        const r=await fetch('/projects/api/seed/dec',{method:'POST'});
+        if(!r.ok){ const d=await r.json().catch(()=>({})); this.say(d.detail||'Failed','error'); return; }
+        const d=await r.json();
+        this.seedMsg=`Added ${d.sites_created} sites, ${d.vendors_created} vendors, ${d.bills_created} bills, ${d.approvals_created} prior-payment entries (skipped ${d.skipped_bills}).`;
+        this.say('Seed complete');
+      } finally { this.seedBusy=false; }
+    },
     rateFor(obj,key,sub){ obj[key]=obj[key]||{}; return obj[key][sub]!=null?obj[key][sub]:''; },
     setRate(obj,key,sub,val){ obj[key]=obj[key]||{}; obj[key][sub]=(val===''?0:Number(val)); },
     async loadConfig(){

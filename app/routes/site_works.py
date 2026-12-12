@@ -2196,3 +2196,140 @@ def api_pay_runs2(user: Employee = Depends(get_current_user), db: Session = Depe
     out = [{"week": k, "approved": _r2(v["approved"]), "bills": v["bills"]}
            for k, v in sorted(agg.items(), reverse=True)]
     return {"runs": out[:60]}
+
+
+# ==================================================================== #
+#  ONE-TIME SEED — December 2026 vendors/bills from the site workbooks  #
+#  Idempotent: safe to run more than once (skips what already exists).  #
+# ==================================================================== #
+
+import os as _os
+import json as _json2
+
+_SEED_PATH = _os.path.join(_os.path.dirname(_os.path.dirname(__file__)), "seed", "pw_dec_seed.json")
+
+
+def _load_seed():
+    try:
+        with open(_SEED_PATH, encoding="utf-8") as fh:
+            return _json2.load(fh)
+    except Exception:
+        return None
+
+
+@router.get("/api/seed/dec")
+def api_seed_dec_preview(user: Employee = Depends(get_current_user),
+                         db: Session = Depends(get_db)):
+    _guard(db, user); _ensure()
+    seed = _load_seed()
+    if not seed:
+        raise HTTPException(status_code=404, detail="Seed file not found")
+    have_sites = {s.name.strip().lower() for s in db.query(PWSite).all()}
+    have_vendors = {v.name.strip().lower() for v in db.query(PWVendor).all()}
+    bw = [b for b in seed["bills"] if b["kind"] == "billwise"]
+    lab = [b for b in seed["bills"] if b["kind"] == "labour"]
+    return {"source": seed.get("source", ""),
+            "sites_total": len(seed["sites"]), "sites_new": sum(1 for s in seed["sites"] if s.strip().lower() not in have_sites),
+            "vendors_total": len(seed["vendors"]), "vendors_new": sum(1 for v in seed["vendors"] if v["name"].strip().lower() not in have_vendors),
+            "billwise": len(bw), "labour": len(lab),
+            "existing_bills": db.query(PWConBill.id).count()}
+
+
+@router.post("/api/seed/dec")
+def api_seed_dec_apply(user: Employee = Depends(get_current_user),
+                       db: Session = Depends(get_db)):
+    _guard(db, user); _ensure()
+    if not _can_edit(db, user):
+        raise HTTPException(status_code=403, detail="Read-only access")
+    seed = _load_seed()
+    if not seed:
+        raise HTTPException(status_code=404, detail="Seed file not found")
+    res = {"sites_created": 0, "vendors_created": 0, "bills_created": 0,
+           "approvals_created": 0, "skipped_bills": 0}
+
+    # sites
+    site_by_name = {s.name.strip().lower(): s for s in db.query(PWSite).all()}
+    for nm in seed["sites"]:
+        key = nm.strip().lower()
+        if key not in site_by_name:
+            s = PWSite(name=nm.strip(), status="open")
+            db.add(s); db.flush()
+            site_by_name[key] = s
+            res["sites_created"] += 1
+
+    # vendors
+    vend_by_name = {v.name.strip().lower(): v for v in db.query(PWVendor).all()}
+    for v in seed["vendors"]:
+        key = v["name"].strip().lower()
+        if key not in vend_by_name:
+            rec = PWVendor(name=v["name"].strip(), vtype=v.get("vtype", "labour"),
+                           tds_pct=v.get("tds_pct", 1), active=True)
+            db.add(rec); db.flush()
+            vend_by_name[key] = rec
+            res["vendors_created"] += 1
+
+    # existing bills signature (to stay idempotent)
+    existing = set()
+    for b in db.query(PWConBill).all():
+        existing.add((b.site_id, b.vendor_id, (b.bill_no or "").strip().lower(),
+                      b.period_end.isoformat() if b.period_end else "", round(b.bill_value or 0, 2)))
+
+    for b in seed["bills"]:
+        site = site_by_name.get(b["site"].strip().lower())
+        vend = vend_by_name.get(b["vendor"].strip().lower())
+        if not site or not vend:
+            res["skipped_bills"] += 1
+            continue
+        if b["kind"] == "billwise":
+            value = round(b.get("value") or 0, 2)
+            sig = (site.id, vend.id, (b.get("bill_no") or "").strip().lower(), "", value)
+            if sig in existing or value <= 0:
+                res["skipped_bills"] += 1
+                continue
+            lines = [{"desc": "As per bill (TDS already deducted)", "unit": "LS",
+                      "qty": 1, "rate": value, "amount": value}]
+            rec = PWConBill(site_id=site.id, vendor_id=vend.id, category=vend.vtype,
+                            bill_no=(b.get("bill_no") or "").strip()[:80],
+                            lines_json=_json2.dumps(lines), gross=value, tds_pct=0,
+                            tds_amount=0, bill_value=value,
+                            remarks=("[seed] " + (b.get("remarks") or ""))[:400],
+                            status="open")
+            db.add(rec); db.flush()
+            existing.add(sig)
+            res["bills_created"] += 1
+            paid = round(b.get("paid") or 0, 2)
+            if paid > 0:
+                db.add(PWPayApproval(bill_id=rec.id, site_id=site.id, vendor_id=vend.id,
+                                     week_date=_date(2026, 11, 30), recommended=paid,
+                                     approved=paid, reason="[seed] paid till 30-Nov-2026"))
+                res["approvals_created"] += 1
+                if paid >= value - 0.5:
+                    rec.status = "closed"
+        else:  # labour weekly
+            value = round(b.get("value") or 0, 2)
+            pe = _parse_date(b.get("period_end"))
+            sig = (site.id, vend.id, "", pe.isoformat(), value)
+            if sig in existing or value <= 0:
+                res["skipped_bills"] += 1
+                continue
+            lines = [{"desc": ("Labour — " + (b.get("remarks") or "weekly"))[:120],
+                      "unit": "LS", "qty": 1, "rate": value, "amount": value}]
+            rec = PWConBill(site_id=site.id, vendor_id=vend.id, category="labour",
+                            period_end=pe,
+                            lines_json=_json2.dumps(lines), gross=value, tds_pct=0,
+                            tds_amount=0, bill_value=value,
+                            remarks=("[seed] " + (b.get("remarks") or ""))[:400],
+                            status="open")
+            db.add(rec); db.flush()
+            existing.add(sig)
+            res["bills_created"] += 1
+            appr = round(b.get("approved") or 0, 2)
+            if appr > 0:
+                db.add(PWPayApproval(bill_id=rec.id, site_id=site.id, vendor_id=vend.id,
+                                     week_date=pe, recommended=value, approved=appr,
+                                     reason="[seed]"))
+                res["approvals_created"] += 1
+                if appr >= value - 0.5:
+                    rec.status = "closed"
+    db.commit()
+    return {"ok": True, **res}
