@@ -1110,6 +1110,193 @@
     </div>
   </div>
 
+  <!-- ============ WEEKLY PAYMENT (contractor-bill) ============ -->
+  <div x-show="tab === 'payrun'">
+    <div class="flex flex-wrap items-center gap-3 mb-5">
+      <div class="flex items-center gap-2">
+        <button @click="shiftPrWeek(-1)" class="px-2 py-1.5 rounded-lg border border-metfraa-gray-300 text-sm">‹</button>
+        <input type="date" x-model="prWeek" @change="loadPayRun()" class="rounded-lg border-metfraa-gray-300 text-sm">
+        <button @click="shiftPrWeek(1)" class="px-2 py-1.5 rounded-lg border border-metfraa-gray-300 text-sm">›</button>
+      </div>
+      <span class="text-sm text-metfraa-gray-500">Approved this week: <b class="text-metfraa-ink" x-text="fmt(prApprovedTotal)"></b></span>
+      <div class="flex-1"></div>
+      <template x-if="canEdit && prRows.length"><div class="flex gap-2">
+        <button @click="recoAll()" class="px-3 py-2 rounded-lg border border-metfraa-gray-300 text-sm font-semibold">Approve = recommended</button>
+        <button @click="savePayRun()" :disabled="prSaving" class="px-3 py-2 rounded-lg bg-metfraa-blue text-white text-sm font-bold">Save payment run</button>
+      </div></template>
+    </div>
+    <template x-if="!prRows.length"><p class="text-sm text-metfraa-gray-500">No open bills to pay. Add contractor/supplier bills in the <b>Bills</b> tab, then recommend and approve them here each week.</p></template>
+
+    <template x-for="cat in ['labour','machinery','supplier','vendor']" :key="cat">
+      <div x-show="prByCat[cat] && prByCat[cat].length" class="mb-6">
+        <div class="flex items-center justify-between mb-2"><div class="font-bold text-metfraa-ink" x-text="catLabel(cat)"></div><div class="text-sm text-metfraa-gray-500">Approved <b class="text-metfraa-ink" x-text="fmt(prCatApproved(cat))"></b></div></div>
+        <div class="overflow-x-auto bg-white rounded-xl border border-metfraa-gray-200">
+          <table class="w-full text-xs">
+            <thead class="bg-metfraa-gray-50 text-metfraa-gray-500"><tr class="text-left">
+              <th class="px-2 py-2 font-semibold">Site</th><th class="px-2 py-2 font-semibold">Vendor</th><th class="px-2 py-2 font-semibold">Bill no</th>
+              <th class="px-2 py-2 font-semibold text-right">Bill value</th><th class="px-2 py-2 font-semibold text-right">Paid</th><th class="px-2 py-2 font-semibold text-right">Balance</th>
+              <th class="px-2 py-2 font-semibold text-right">Recommended</th><th class="px-2 py-2 font-semibold text-right">Approved</th><th class="px-2 py-2 font-semibold">Reason</th></tr></thead>
+            <tbody>
+              <template x-for="r in prByCat[cat]" :key="r.bill_id">
+                <tr class="border-t border-metfraa-gray-100">
+                  <td class="px-2 py-1.5" x-text="r.site"></td><td class="px-2 py-1.5 font-semibold text-metfraa-ink" x-text="r.vendor"></td><td class="px-2 py-1.5 text-metfraa-gray-500" x-text="r.bill_no||'—'"></td>
+                  <td class="px-2 py-1.5 text-right" x-text="fmt(r.bill_value)"></td><td class="px-2 py-1.5 text-right text-metfraa-gray-500" x-text="r.paid?fmt(r.paid):'—'"></td><td class="px-2 py-1.5 text-right font-semibold" x-text="fmt(r.balance)"></td>
+                  <td class="px-2 py-1.5 text-right"><input type="number" step="1" x-model.number="r.recommended" :disabled="!canEdit" class="w-24 rounded border-metfraa-gray-300 text-xs text-right"></td>
+                  <td class="px-2 py-1.5 text-right"><input type="number" step="1" x-model.number="r.approved" :disabled="!canEdit" class="w-24 rounded border-metfraa-gray-300 text-xs text-right"></td>
+                  <td class="px-2 py-1.5"><input x-model="r.reason" :disabled="!canEdit" class="w-44 rounded border-metfraa-gray-300 text-xs"></td>
+                </tr>
+              </template>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </template>
+
+    <template x-if="prRuns.length">
+      <div class="mt-6"><div class="lbl mb-2">Past weekly runs</div>
+        <div class="bg-white rounded-xl border border-metfraa-gray-200 divide-y divide-metfraa-gray-100">
+          <template x-for="run in prRuns" :key="run.week">
+            <div class="flex items-center justify-between px-4 py-2.5 text-sm">
+              <button @click="prWeek=run.week; loadPayRun()" class="font-semibold text-metfraa-blue" x-text="run.week"></button>
+              <span class="text-metfraa-gray-500"><span x-text="run.bills+' bills'"></span> · <b class="text-metfraa-ink" x-text="fmt(run.approved)"></b></span>
+            </div>
+          </template>
+        </div>
+      </div>
+    </template>
+  </div>
+
+  <!-- ============ BILLS ============ -->
+  <div x-show="tab === 'bills'">
+    <div class="flex flex-wrap items-center gap-3 mb-5">
+      <select x-model.number="conSite" @change="loadConBills()" class="rounded-lg border-metfraa-gray-300 text-sm font-semibold">
+        <option value="0">All sites</option>
+        <template x-for="s in sites" :key="s.id"><option :value="s.id" x-text="s.name"></option></template>
+      </select>
+      <div class="flex-1"></div>
+      <template x-if="canEdit"><button @click="openBill(null)" class="px-3 py-2 rounded-lg bg-metfraa-blue text-white text-sm font-bold">+ New bill</button></template>
+    </div>
+    <template x-if="!billsList.length"><p class="text-sm text-metfraa-gray-500">No bills yet. A bill is a contractor's week (Fitter/M-C mandays + OT, or measured work) or a supplier invoice; 1% TDS is applied and the balance tracked here.</p></template>
+    <div x-show="billsList.length" class="overflow-x-auto bg-white rounded-xl border border-metfraa-gray-200">
+      <table class="w-full text-xs">
+        <thead class="bg-metfraa-gray-50 text-metfraa-gray-500"><tr class="text-left">
+          <th class="px-2 py-2 font-semibold">Period / date</th><th class="px-2 py-2 font-semibold">Site</th><th class="px-2 py-2 font-semibold">Vendor</th><th class="px-2 py-2 font-semibold">Bill no</th>
+          <th class="px-2 py-2 font-semibold text-right">Gross</th><th class="px-2 py-2 font-semibold text-right">TDS</th><th class="px-2 py-2 font-semibold text-right">Bill value</th><th class="px-2 py-2 font-semibold text-right">Paid</th><th class="px-2 py-2 font-semibold text-right">Balance</th><th class="px-2 py-2 font-semibold">Status</th><th></th></tr></thead>
+        <tbody>
+          <template x-for="b in billsList" :key="b.id">
+            <tr class="border-t border-metfraa-gray-100">
+              <td class="px-2 py-1.5" x-text="(b.period_start&&b.period_end)?(b.period_start+'→'+b.period_end):(b.bill_date||'—')"></td>
+              <td class="px-2 py-1.5" x-text="b.site"></td><td class="px-2 py-1.5 font-semibold text-metfraa-ink" x-text="b.vendor"></td><td class="px-2 py-1.5 text-metfraa-gray-500" x-text="b.bill_no||'—'"></td>
+              <td class="px-2 py-1.5 text-right" x-text="fmt(b.gross)"></td><td class="px-2 py-1.5 text-right text-metfraa-gray-500" x-text="b.tds_amount?('-'+fmt(b.tds_amount)):'—'"></td>
+              <td class="px-2 py-1.5 text-right font-semibold" x-text="fmt(b.bill_value)"></td><td class="px-2 py-1.5 text-right text-metfraa-gray-500" x-text="b.paid?fmt(b.paid):'—'"></td>
+              <td class="px-2 py-1.5 text-right" :class="b.balance>0.5?'text-metfraa-ink font-semibold':'text-metfraa-gray-400'" x-text="fmt(b.balance)"></td>
+              <td class="px-2 py-1.5"><span :class="b.status==='closed'?'text-metfraa-gray-400':'text-green-700 font-semibold'" x-text="b.status==='closed'?'Closed':'Open'"></span></td>
+              <td class="px-2 py-1.5 text-right whitespace-nowrap"><template x-if="canEdit"><span><button @click="openBill(b)" class="text-metfraa-blue font-semibold">Edit</button><button @click="delBill(b)" class="text-red-600 font-semibold ml-2">✕</button></span></template></td>
+            </tr>
+          </template>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- ============ OUTSTANDING ============ -->
+  <div x-show="tab === 'outstanding'">
+    <div class="flex items-center gap-3 mb-5">
+      <div class="bg-white rounded-xl border border-metfraa-gray-200 p-4"><div class="text-xs text-metfraa-gray-500">Total outstanding to pay</div><div class="text-2xl font-bold text-metfraa-ink" x-text="fmt(osTotal)"></div><div class="text-xs text-metfraa-gray-400" x-text="osList.length+' open bills'"></div></div>
+    </div>
+    <template x-if="!osList.length"><p class="text-sm text-metfraa-gray-500">Nothing outstanding — all bills are fully paid.</p></template>
+    <div x-show="osList.length" class="overflow-x-auto bg-white rounded-xl border border-metfraa-gray-200">
+      <table class="w-full text-sm">
+        <thead class="bg-metfraa-gray-50 text-metfraa-gray-500"><tr class="text-left"><th class="px-3 py-2 font-semibold">Site</th><th class="px-3 py-2 font-semibold">Vendor</th><th class="px-3 py-2 font-semibold">Bill no</th><th class="px-3 py-2 font-semibold text-right">Bill value</th><th class="px-3 py-2 font-semibold text-right">Paid</th><th class="px-3 py-2 font-semibold text-right">Balance</th></tr></thead>
+        <tbody>
+          <template x-for="b in osList" :key="b.id">
+            <tr class="border-t border-metfraa-gray-100"><td class="px-3 py-2" x-text="b.site"></td><td class="px-3 py-2 font-semibold text-metfraa-ink" x-text="b.vendor"></td><td class="px-3 py-2 text-metfraa-gray-500" x-text="b.bill_no||'—'"></td><td class="px-3 py-2 text-right" x-text="fmt(b.bill_value)"></td><td class="px-3 py-2 text-right text-metfraa-gray-500" x-text="b.paid?fmt(b.paid):'—'"></td><td class="px-3 py-2 text-right font-bold text-metfraa-ink" x-text="fmt(b.balance)"></td></tr>
+          </template>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- ============ CONTRACTORS & VENDORS ============ -->
+  <div x-show="tab === 'vendors'">
+    <div class="flex items-center gap-3 mb-5"><div class="flex-1"></div><template x-if="canEdit"><button @click="openVendor(null)" class="px-3 py-2 rounded-lg bg-metfraa-blue text-white text-sm font-bold">+ Add</button></template></div>
+    <template x-if="!vendorsList.length"><p class="text-sm text-metfraa-gray-500">No contractors or vendors yet. Add your labour contractors, machinery hirers and material suppliers here.</p></template>
+    <div x-show="vendorsList.length" class="overflow-x-auto bg-white rounded-xl border border-metfraa-gray-200">
+      <table class="w-full text-sm">
+        <thead class="bg-metfraa-gray-50 text-metfraa-gray-500"><tr class="text-left"><th class="px-3 py-2 font-semibold">Name</th><th class="px-3 py-2 font-semibold">Type</th><th class="px-3 py-2 font-semibold">ERP code</th><th class="px-3 py-2 font-semibold text-right">TDS %</th><th class="px-3 py-2 font-semibold">Phone</th><th class="px-3 py-2 font-semibold text-center">Active</th><th></th></tr></thead>
+        <tbody>
+          <template x-for="v in vendorsList" :key="v.id">
+            <tr class="border-t border-metfraa-gray-100" :class="v.active?'':'opacity-50'">
+              <td class="px-3 py-2 font-semibold text-metfraa-ink" x-text="v.name"></td><td class="px-3 py-2" x-text="vtypeLabel(v.vtype)"></td><td class="px-3 py-2 text-metfraa-gray-500" x-text="v.erp_no||'—'"></td>
+              <td class="px-3 py-2 text-right" x-text="v.tds_pct"></td><td class="px-3 py-2 text-metfraa-gray-500" x-text="v.phone||'—'"></td><td class="px-3 py-2 text-center" x-text="v.active?'Yes':'No'"></td>
+              <td class="px-3 py-2 text-right whitespace-nowrap"><template x-if="canEdit"><span><button @click="openVendor(v)" class="text-metfraa-blue font-semibold">Edit</button><button @click="delVendor(v)" class="text-red-600 font-semibold ml-3">Remove</button></span></template></td>
+            </tr>
+          </template>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- Vendor drawer -->
+  <div x-show="vDrawer" x-cloak class="fixed inset-0 z-50 flex justify-end" @keydown.escape.window="vDrawer=false">
+    <div class="absolute inset-0 bg-black/30" @click="vDrawer=false"></div>
+    <div class="relative bg-white w-full max-w-md h-full overflow-y-auto p-6 space-y-3">
+      <div class="flex items-center justify-between"><h3 class="font-bold text-metfraa-ink" x-text="vForm.id?'Edit':'Add contractor / vendor'"></h3><button @click="vDrawer=false" class="text-metfraa-gray-400">✕</button></div>
+      <div><label class="text-xs text-metfraa-gray-500 block mb-1">Name *</label><input x-model="vForm.name" class="w-full rounded-lg border-metfraa-gray-300 text-sm"></div>
+      <div class="grid grid-cols-2 gap-2">
+        <div><label class="text-xs text-metfraa-gray-500 block mb-1">Type</label><select x-model="vForm.vtype" class="w-full rounded-lg border-metfraa-gray-300 text-sm"><template x-for="t in vendorTypes" :key="t[0]"><option :value="t[0]" x-text="t[1]"></option></template></select></div>
+        <div><label class="text-xs text-metfraa-gray-500 block mb-1">TDS %</label><input type="number" step="0.01" x-model.number="vForm.tds_pct" class="w-full rounded-lg border-metfraa-gray-300 text-sm"></div>
+        <div><label class="text-xs text-metfraa-gray-500 block mb-1">ERP / SAP code</label><input x-model="vForm.erp_no" class="w-full rounded-lg border-metfraa-gray-300 text-sm"></div>
+        <div><label class="text-xs text-metfraa-gray-500 block mb-1">GSTIN</label><input x-model="vForm.gstin" class="w-full rounded-lg border-metfraa-gray-300 text-sm"></div>
+        <div><label class="text-xs text-metfraa-gray-500 block mb-1">Phone</label><input x-model="vForm.phone" class="w-full rounded-lg border-metfraa-gray-300 text-sm"></div>
+        <div><label class="text-xs text-metfraa-gray-500 block mb-1">Pay ref (UPI / last 4)</label><input x-model="vForm.pay_ref" class="w-full rounded-lg border-metfraa-gray-300 text-sm"></div>
+      </div>
+      <div><label class="text-xs text-metfraa-gray-500 block mb-1">Notes</label><input x-model="vForm.notes" class="w-full rounded-lg border-metfraa-gray-300 text-sm"></div>
+      <label class="flex items-center gap-2 text-sm text-metfraa-gray-700" x-show="vForm.id"><input type="checkbox" x-model="vForm.active" class="rounded border-metfraa-gray-300"> Active</label>
+      <p class="text-xs text-metfraa-gray-400">Do not store a full bank account number — a UPI id or last four digits is enough.</p>
+      <button @click="saveVendor()" class="w-full py-2.5 rounded-lg bg-metfraa-blue text-white text-sm font-bold">Save</button>
+    </div>
+  </div>
+
+  <!-- Bill drawer -->
+  <div x-show="cbDrawer" x-cloak class="fixed inset-0 z-50 flex justify-end" @keydown.escape.window="cbDrawer=false">
+    <div class="absolute inset-0 bg-black/30" @click="cbDrawer=false"></div>
+    <div class="relative bg-white w-full max-w-2xl h-full overflow-y-auto p-6 space-y-3">
+      <div class="flex items-center justify-between"><h3 class="font-bold text-metfraa-ink" x-text="cbForm.id?'Edit bill':'New bill'"></h3><button @click="cbDrawer=false" class="text-metfraa-gray-400">✕</button></div>
+      <div class="grid grid-cols-2 gap-2">
+        <div><label class="text-xs text-metfraa-gray-500 block mb-1">Site *</label><select x-model.number="cbForm.site_id" class="w-full rounded-lg border-metfraa-gray-300 text-sm"><template x-for="s in cbSites" :key="s.id"><option :value="s.id" x-text="s.name"></option></template></select></div>
+        <div><label class="text-xs text-metfraa-gray-500 block mb-1">Vendor *</label><select x-model.number="cbForm.vendor_id" @change="onBillVendor()" class="w-full rounded-lg border-metfraa-gray-300 text-sm"><template x-for="v in cbVendors" :key="v.id"><option :value="v.id" x-text="v.name"></option></template></select></div>
+        <div><label class="text-xs text-metfraa-gray-500 block mb-1">Category</label><select x-model="cbForm.category" class="w-full rounded-lg border-metfraa-gray-300 text-sm"><template x-for="t in vendorTypes" :key="t[0]"><option :value="t[0]" x-text="t[1]"></option></template></select></div>
+        <div><label class="text-xs text-metfraa-gray-500 block mb-1">Bill / invoice no</label><input x-model="cbForm.bill_no" class="w-full rounded-lg border-metfraa-gray-300 text-sm"></div>
+        <div><label class="text-xs text-metfraa-gray-500 block mb-1">Period from</label><input type="date" x-model="cbForm.period_start" class="w-full rounded-lg border-metfraa-gray-300 text-sm"></div>
+        <div><label class="text-xs text-metfraa-gray-500 block mb-1">Period to</label><input type="date" x-model="cbForm.period_end" class="w-full rounded-lg border-metfraa-gray-300 text-sm"></div>
+      </div>
+      <div class="flex items-center justify-between pt-2"><div class="font-semibold text-metfraa-ink text-sm">Lines</div><div class="flex gap-2"><button @click="labourTemplate()" class="px-2 py-1 rounded border border-metfraa-gray-300 text-xs font-semibold">+ Labour template</button><button @click="addBillLine()" class="px-2 py-1 rounded border border-metfraa-gray-300 text-xs font-semibold">+ Line</button></div></div>
+      <div class="overflow-x-auto"><table class="w-full text-xs">
+        <thead class="text-metfraa-gray-500"><tr class="text-left"><th class="py-1 font-semibold min-w-[160px]">Description</th><th class="py-1 font-semibold">Unit</th><th class="py-1 font-semibold text-right">Qty</th><th class="py-1 font-semibold text-right">Rate</th><th class="py-1 font-semibold text-right">Amount</th><th></th></tr></thead>
+        <tbody>
+          <template x-for="(l,i) in cbForm.lines" :key="i">
+            <tr class="border-t border-metfraa-gray-100">
+              <td class="py-1 pr-2"><input x-model="l.desc" placeholder="Fitter / Sheet fixing / Cement" class="w-full rounded border-metfraa-gray-300 text-xs"></td>
+              <td class="py-1 pr-2"><select x-model="l.unit" class="rounded border-metfraa-gray-300 text-xs"><template x-for="u in billUnits" :key="u"><option x-text="u"></option></template></select></td>
+              <td class="py-1 pr-2"><input type="number" step="0.001" x-model.number="l.qty" class="w-20 rounded border-metfraa-gray-300 text-xs text-right"></td>
+              <td class="py-1 pr-2"><input type="number" step="0.01" x-model.number="l.rate" class="w-24 rounded border-metfraa-gray-300 text-xs text-right"></td>
+              <td class="py-1 pr-2 text-right font-semibold" x-text="fmt((Number(l.qty)||0)*(Number(l.rate)||0))"></td>
+              <td class="py-1"><button @click="delBillLine(i)" class="text-red-600 font-bold">✕</button></td>
+            </tr>
+          </template>
+        </tbody>
+      </table></div>
+      <div class="flex justify-end"><div class="w-60 text-sm space-y-1">
+        <div class="flex justify-between"><span class="text-metfraa-gray-500">Gross</span><span class="font-semibold" x-text="fmt(cbGross)"></span></div>
+        <div class="flex justify-between items-center"><span class="text-metfraa-gray-500">TDS <input type="number" step="0.01" x-model.number="cbForm.tds_pct" class="w-14 rounded border-metfraa-gray-300 text-xs text-right ml-1">%</span><span class="text-red-600" x-text="'-'+fmt(cbTds)"></span></div>
+        <div class="flex justify-between border-t border-metfraa-gray-200 pt-1"><span class="font-bold text-metfraa-ink">Bill value</span><span class="font-bold text-metfraa-ink" x-text="fmt(cbValue)"></span></div>
+      </div></div>
+      <div><label class="text-xs text-metfraa-gray-500 block mb-1">Remarks</label><input x-model="cbForm.remarks" placeholder="work scope / week note" class="w-full rounded-lg border-metfraa-gray-300 text-sm"></div>
+      <button @click="saveBill()" class="w-full py-2.5 rounded-lg bg-metfraa-blue text-white text-sm font-bold">Save bill</button>
+    </div>
+  </div>
+
   <!-- ============ SETUP ============ -->
   <div x-show="tab === 'setup'" class="space-y-6 max-w-3xl">
     <!-- Firm details -->
@@ -1299,12 +1486,12 @@
 function siteWorks(){
   return {
     view:'landing', mode:'mgmt',
-    openModule(m){ this.view='module'; this.mode=m; const t=(m==='wages'?'att':'board'); if(this.tab===t){ this.onTab(t); } else { this.tab=t; } },
+    openModule(m){ this.view='module'; this.mode=m; const t=(m==='wages'?'payrun':'board'); if(this.tab===t){ this.onTab(t); } else { this.tab=t; } },
     backToLanding(){ this.view='landing'; this.tab=''; },
     mgmtTabs:[{id:'board',label:'Site board'},{id:'mob',label:'Mobilisation'},{id:'daily',label:'Daily report'},{id:'labreg',label:'Labour register'},{id:'meas',label:'Measurements'},{id:'jmr',label:'JMR'},{id:'bills',label:'RA Bills'},{id:'boq',label:'BOQ & Rates'},{id:'sites',label:'Sites'},{id:'setup',label:'Setup'}],
-    wageTabs:[{id:'att',label:'Attendance'},{id:'pay',label:'Weekly Pay'},{id:'labour',label:'Labour master'},{id:'adv',label:'Advances'},{id:'allsites',label:'All sites'},{id:'setup',label:'Setup'}],
+    wageTabs:[{id:'payrun',label:'Weekly Payment'},{id:'bills',label:'Bills'},{id:'outstanding',label:'Outstanding'},{id:'vendors',label:'Contractors & Vendors'},{id:'setup',label:'Setup'}],
     get tabs(){ return this.mode==='wages' ? this.wageTabs : this.mgmtTabs; },
-    setMode(m){ this.mode=m; this.tab = (m==='wages' ? 'att' : 'board'); },
+    setMode(m){ this.mode=m; this.tab = (m==='wages' ? 'payrun' : 'board'); },
     tab:'', sites:[], canEdit:false, showClosed:false,
     drawer:false, form:{},
     boqSite:0, boq:[], boqSaving:false, poBusy:false, poModal:false, poCandidates:[],
@@ -1317,6 +1504,18 @@ function siteWorks(){
     attDate:'', attWeek:'', attRows:[], attSaving:false, attLocked:false,
     payWeek:'', payRun:null, payruns:[],
     advList:[], advModal:false, advForm:{}, advOnlyOpen:true, advTypes:[['advance','Cash advance'],['mess','Mess / ration / stay'],['tools','Tools / damage'],['fine','Fine / penalty'],['other','Other']],
+    // ----- contractor-bill payroll -----
+    vendorsList:[], vendorTypes:[['labour','Labour contractor'],['machinery','Machinery / hire'],['supplier','Material supplier'],['vendor','Other vendor']], vDrawer:false, vForm:{},
+    billsList:[], conSite:0, cbDrawer:false, cbForm:{lines:[]}, cbSites:[], cbVendors:[], billUnits:['Nos','Days','Hours','Sqm','Sqft','RM','MT','Kg','Cum','LS'], cbView:null,
+    prWeek:'', prRows:[], prTotals:{recommended:0,approved:0,balance:0}, prRuns:[], prSaving:false,
+    osList:[],
+    vtypeLabel(t){ const m=Object.fromEntries(this.vendorTypes); return m[t]||t; },
+    get cbGross(){ let s=0; (this.cbForm.lines||[]).forEach(l=>{ s+=(Number(l.qty)||0)*(Number(l.rate)||0); }); return Math.round(s*100)/100; },
+    get cbTds(){ return Math.round(this.cbGross*(Number(this.cbForm.tds_pct)||0))/100; },
+    get cbValue(){ return Math.round((this.cbGross-this.cbTds)*100)/100; },
+    get prByCat(){ const g={}; this.prRows.forEach(r=>{ (g[r.category]=g[r.category]||[]).push(r); }); return g; },
+    catLabel(c){ const m={labour:'Labour contractors',machinery:'Machinery / hire',supplier:'Material suppliers',vendor:'Other vendors'}; return m[c]||c; },
+    prCatApproved(c){ return (this.prByCat[c]||[]).reduce((t,r)=>t+(Number(r.approved)||0),0); },
     // ----- setup / config -----
     cfg:{company_name:'',company_address:'',gstin:'',pan:'',pf_pct:12,esi_pct:0.75}, cfgTrades:'', cfgMachines:'', cfgRates:{trades:{},machines:{},ot_rate:0,ot_bill:0}, cfgTradeList:[], cfgMachineList:[], cfgLoaded:false,
     // per-site rates drawer
@@ -1366,6 +1565,10 @@ function siteWorks(){
     },
     onTab(v){
       if(v==='setup'){ this.loadConfig(); return; }
+      if(v==='vendors'){ this.loadVendors(); return; }
+      if(v==='bills'){ this.loadConBills(); return; }
+      if(v==='payrun'){ if(!this.prWeek) this.prWeek=this.today(); this.loadPayRun(); this.loadPrHistory(); return; }
+      if(v==='outstanding'){ this.loadOutstanding(); return; }
       if(v==='board'){ if(!this.boardSite){ const s=this.sites.find(x=>x.status!=='closed')||this.sites[0]; if(s) this.boardSite=s.id; } this.loadBoard(); return; }
       if(v==='labreg'){ if(!this.labregSite){ const s=this.sites.find(x=>x.status!=='closed')||this.sites[0]; if(s) this.labregSite=s.id; } this.loadLabReg(); return; }
       if(v==='allsites'){ if(!this.allDate) this.allDate=this.today(); this.loadAllSites(); return; }
@@ -1526,6 +1729,88 @@ function siteWorks(){
       if(!r.ok){ const d=await r.json().catch(()=>({})); this.say(d.detail||'Failed','error'); return; }
       this.ratesDrawer=false; this.say('Rates saved');
     },
+    // ===== contractor-bill payroll =====
+    async loadVendors(){
+      const r=await fetch('/projects/api/vendors'); if(!r.ok) return;
+      const d=await r.json(); this.vendorsList=d.vendors; this.vendorTypes=d.types; this.canEdit=d.can_edit;
+    },
+    openVendor(v){ this.vForm = v ? {...v} : {name:'',vtype:'labour',erp_no:'',gstin:'',tds_pct:1,phone:'',pay_ref:'',active:true,notes:''}; this.vDrawer=true; },
+    async saveVendor(){
+      if(!this.vForm.name||!this.vForm.name.trim()){ this.say('Name is required','error'); return; }
+      const r=await fetch('/projects/api/vendors',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(this.vForm)});
+      if(!r.ok){ const d=await r.json().catch(()=>({})); this.say(d.detail||'Failed','error'); return; }
+      this.vDrawer=false; await this.loadVendors(); this.say('Saved');
+    },
+    async delVendor(v){
+      if(!confirm('Remove '+v.name+'?')) return;
+      const r=await fetch('/projects/api/vendors/'+v.id,{method:'DELETE'});
+      if(!r.ok){ const d=await r.json().catch(()=>({})); this.say(d.detail||'Failed','error'); return; }
+      const d=await r.json(); await this.loadVendors(); this.say(d.deactivated?'Deactivated (has bills)':'Removed');
+    },
+    // bills
+    async loadConBills(){
+      const q = this.conSite ? ('?site='+this.conSite) : '';
+      const r=await fetch('/projects/api/con-bills'+q); if(!r.ok) return;
+      const d=await r.json(); this.billsList=d.bills; this.canEdit=d.can_edit;
+      if(!this.cbSites.length){ this.cbSites=this.sites; }
+      if(!this.vendorsList.length) await this.loadVendors();
+      this.cbVendors=this.vendorsList;
+    },
+    async openBill(b){
+      if(!this.vendorsList.length) await this.loadVendors();
+      this.cbVendors=this.vendorsList; this.cbSites=this.sites;
+      if(b){ const r=await fetch('/projects/api/con-bills/'+b.id); const d=await r.json(); this.cbForm=JSON.parse(JSON.stringify(d.bill)); }
+      else { this.cbForm={site_id:(this.conSite||(this.sites[0]&&this.sites[0].id)||0),vendor_id:(this.vendorsList[0]&&this.vendorsList[0].id)||0,category:'labour',bill_no:'',bill_date:this.today(),period_start:'',period_end:'',tds_pct:1,remarks:'',status:'open',lines:[]}; }
+      this.cbDrawer=true;
+    },
+    addBillLine(){ this.cbForm.lines.push({desc:'',unit:'Nos',qty:null,rate:null}); },
+    delBillLine(i){ this.cbForm.lines.splice(i,1); },
+    labourTemplate(){
+      const tr=(this.cfgRates&&this.cfgRates.trades)||{};
+      const g=(n,f)=>{ const x=tr[n]; return x&&x.pay?Number(x.pay):f; };
+      const ot=(this.cfgRates&&this.cfgRates.ot_rate)||125;
+      this.cbForm.lines.push({desc:'Fitter',unit:'Nos',qty:null,rate:g('Fitter',1000)});
+      this.cbForm.lines.push({desc:'Machine man (M/C)',unit:'Nos',qty:null,rate:g('Operator',800)});
+      this.cbForm.lines.push({desc:'Fitter OT',unit:'Hours',qty:null,rate:ot});
+      this.cbForm.lines.push({desc:'M/C OT',unit:'Hours',qty:null,rate:100});
+    },
+    onBillVendor(){ const v=this.vendorsList.find(x=>x.id===this.cbForm.vendor_id); if(v){ this.cbForm.category=v.vtype; this.cbForm.tds_pct=v.tds_pct; } },
+    async saveBill(){
+      if(!this.cbForm.site_id||!this.cbForm.vendor_id){ this.say('Site and vendor required','error'); return; }
+      if(!this.cbForm.lines.length){ this.say('Add at least one line','error'); return; }
+      const r=await fetch('/projects/api/con-bills',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(this.cbForm)});
+      if(!r.ok){ const d=await r.json().catch(()=>({})); this.say(d.detail||'Failed','error'); return; }
+      this.cbDrawer=false; await this.loadConBills(); this.say('Bill saved');
+    },
+    async delBill(b){
+      if(!confirm('Delete bill '+(b.bill_no||'')+'?')) return;
+      const r=await fetch('/projects/api/con-bills/'+b.id,{method:'DELETE'});
+      if(!r.ok){ const d=await r.json().catch(()=>({})); this.say(d.detail||'Failed','error'); return; }
+      await this.loadConBills();
+    },
+    // weekly payment run
+    async loadPayRun(){
+      const r=await fetch('/projects/api/pay-run2?week='+encodeURIComponent(this.prWeek));
+      if(!r.ok) return; const d=await r.json(); this.prRows=d.rows; this.prTotals=d.totals; this.prWeek=d.week; this.canEdit=d.can_edit;
+    },
+    async loadPrHistory(){ const r=await fetch('/projects/api/pay-runs2'); if(r.ok){ this.prRuns=(await r.json()).runs; } },
+    shiftPrWeek(n){ const d=new Date(this.prWeek+'T00:00:00'); d.setDate(d.getDate()+7*n); this.prWeek=d.toLocaleDateString('en-CA'); this.loadPayRun(); },
+    recoAll(){ this.prRows.forEach(r=>{ if(!r.approved) r.approved=r.recommended; }); },
+    get prApprovedTotal(){ return this.prRows.reduce((t,r)=>t+(Number(r.approved)||0),0); },
+    async savePayRun(){
+      this.prSaving=true;
+      try{
+        const rows=this.prRows.map(r=>({bill_id:r.bill_id,recommended:r.recommended||0,approved:r.approved||0,reason:r.reason||''}));
+        const r=await fetch('/projects/api/pay-run2',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({week:this.prWeek,rows})});
+        if(!r.ok){ const d=await r.json().catch(()=>({})); this.say(d.detail||'Failed','error'); return; }
+        await this.loadPayRun(); await this.loadPrHistory(); this.say('Payment run saved');
+      } finally { this.prSaving=false; }
+    },
+    async loadOutstanding(){
+      const r=await fetch('/projects/api/con-bills?status=open'); if(!r.ok) return;
+      this.osList=(await r.json()).bills;
+    },
+    get osTotal(){ return this.osList.reduce((t,b)=>t+(Number(b.balance)||0),0); },
     // ----- site board / labour register / all sites -----
     async loadBoard(){
       if(!this.boardSite){ this.board=null; return; }

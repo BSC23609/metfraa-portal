@@ -19,7 +19,8 @@ from ..deps import get_current_user
 from datetime import date as _date
 from ..models import (Employee, PWSite, PWBoqItem, PWJmr, PWMeasurement,
                       PWBill, PWBillLine, PWGang, PWWorker, PWAttendance,
-                      PWAdvance, PWPayRun, PWConfig, PWDpr, PWChk)
+                      PWAdvance, PWPayRun, PWConfig, PWDpr, PWChk,
+                      PWVendor, PWConBill, PWPayApproval)
 
 router = APIRouter(prefix="/projects", tags=["site-works"])
 log = logging.getLogger("site_works")
@@ -35,7 +36,7 @@ def _ensure():
         return
     for m in (PWSite, PWBoqItem, PWJmr, PWMeasurement, PWBill, PWBillLine,
               PWGang, PWWorker, PWAttendance, PWAdvance, PWPayRun,
-              PWConfig, PWDpr, PWChk):
+              PWConfig, PWDpr, PWChk, PWVendor, PWConBill, PWPayApproval):
         try:
             m.__table__.create(bind=engine, checkfirst=True)
         except Exception as e:  # pragma: no cover
@@ -1898,3 +1899,300 @@ def api_all_sites(date: str | None = None, user: Employee = Depends(get_current_
     we = _week_end(_week_start(d, 5))
     return {"date": d.isoformat(), "rows": rows, "totals": T,
             "week_start": _week_start(d, 5).isoformat(), "week_end": we.isoformat()}
+
+
+# ==================================================================== #
+#  CONTRACTOR-BILL PAYROLL — vendors, weekly bills, payment run         #
+#  Matches Metfraa's real site process (mandays+OT+machine / measured   #
+#  work -> weekly bill, 1% TDS -> recommend/approve/balance run).       #
+# ==================================================================== #
+
+VENDOR_TYPES = [["labour", "Labour contractor"], ["machinery", "Machinery / hire"],
+                ["supplier", "Material supplier"], ["vendor", "Other vendor"]]
+BILL_UNITS = ["Nos", "Days", "Hours", "Sqm", "Sqft", "RM", "MT", "Kg", "Cum", "LS"]
+
+
+def _vendor_json(v: PWVendor) -> dict:
+    return {"id": v.id, "name": v.name or "", "vtype": v.vtype or "labour",
+            "erp_no": v.erp_no or "", "gstin": v.gstin or "",
+            "tds_pct": (v.tds_pct if v.tds_pct is not None else 1),
+            "phone": v.phone or "", "pay_ref": v.pay_ref or "",
+            "active": bool(v.active), "notes": v.notes or ""}
+
+
+@router.get("/api/vendors")
+def api_vendors(user: Employee = Depends(get_current_user), db: Session = Depends(get_db)):
+    _guard(db, user); _ensure()
+    rows = db.query(PWVendor).order_by(PWVendor.active.desc(), PWVendor.name).all()
+    return {"vendors": [_vendor_json(v) for v in rows], "types": VENDOR_TYPES,
+            "can_edit": _can_edit(db, user)}
+
+
+@router.post("/api/vendors")
+async def api_vendor_save(request: Request, user: Employee = Depends(get_current_user),
+                          db: Session = Depends(get_db)):
+    _guard(db, user); _ensure()
+    if not _can_edit(db, user):
+        raise HTTPException(status_code=403, detail="Read-only access")
+    b = await request.json()
+    name = (b.get("name") or "").strip()
+    if not name:
+        raise HTTPException(status_code=400, detail="Name is required")
+    vid = b.get("id")
+    v = db.query(PWVendor).filter(PWVendor.id == vid).first() if vid else None
+    if not v:
+        v = PWVendor()
+        db.add(v)
+    v.name = name
+    vt = b.get("vtype") or "labour"
+    v.vtype = vt if vt in [t[0] for t in VENDOR_TYPES] else "labour"
+    v.erp_no = (b.get("erp_no") or "").strip()
+    v.gstin = (b.get("gstin") or "").strip()
+    v.tds_pct = _num(b.get("tds_pct"), 1)
+    v.phone = (b.get("phone") or "").strip()
+    v.pay_ref = (b.get("pay_ref") or "").strip()
+    v.active = bool(b.get("active", True))
+    v.notes = (b.get("notes") or "").strip()
+    db.commit()
+    return {"ok": True, "id": v.id}
+
+
+@router.delete("/api/vendors/{vid}")
+def api_vendor_delete(vid: int, user: Employee = Depends(get_current_user),
+                      db: Session = Depends(get_db)):
+    _guard(db, user); _ensure()
+    if not _can_edit(db, user):
+        raise HTTPException(status_code=403, detail="Read-only access")
+    v = db.query(PWVendor).filter(PWVendor.id == vid).first()
+    if not v:
+        raise HTTPException(status_code=404, detail="Not found")
+    if db.query(PWConBill.id).filter(PWConBill.vendor_id == vid).first():
+        v.active = False
+        db.commit()
+        return {"ok": True, "deactivated": True}
+    db.delete(v)
+    db.commit()
+    return {"ok": True, "deactivated": False}
+
+
+# ------------------------------------------------------------ bills
+
+def _bill_calc(lines, tds_pct):
+    gross = 0.0
+    clean = []
+    for ln in lines or []:
+        qty = _num(ln.get("qty"), 0)
+        rate = _num(ln.get("rate"), 0)
+        amt = _num(ln.get("amount"), qty * rate) if ln.get("amount") not in (None, "") else qty * rate
+        amt = _r2(amt)
+        if (ln.get("desc") or "").strip() or qty or amt:
+            clean.append({"desc": (ln.get("desc") or "").strip(),
+                          "unit": (ln.get("unit") or "").strip(),
+                          "qty": qty, "rate": rate, "amount": amt})
+            gross += amt
+    gross = _r2(gross)
+    tds = _r2(gross * float(tds_pct or 0) / 100)
+    return clean, gross, tds, _r2(gross - tds)
+
+
+def _bill_paid(db, bill_id):
+    rows = db.query(PWPayApproval.approved).filter(PWPayApproval.bill_id == bill_id).all()
+    return _r2(sum(float(r[0] or 0) for r in rows))
+
+
+def _con_bill_json(db, b: PWConBill, vendors=None, sites=None) -> dict:
+    paid = _bill_paid(db, b.id)
+    vn = (vendors or {}).get(b.vendor_id)
+    sn = (sites or {}).get(b.site_id)
+    return {"id": b.id, "site_id": b.site_id, "site": sn or "",
+            "vendor_id": b.vendor_id, "vendor": vn or "",
+            "category": b.category or "labour", "bill_no": b.bill_no or "",
+            "bill_date": b.bill_date.isoformat() if b.bill_date else "",
+            "period_start": b.period_start.isoformat() if b.period_start else "",
+            "period_end": b.period_end.isoformat() if b.period_end else "",
+            "lines": _jload(b.lines_json, []), "gross": b.gross or 0,
+            "tds_pct": (b.tds_pct if b.tds_pct is not None else 1),
+            "tds_amount": b.tds_amount or 0, "bill_value": b.bill_value or 0,
+            "paid": paid, "balance": _r2((b.bill_value or 0) - paid),
+            "remarks": b.remarks or "", "status": b.status or "open"}
+
+
+@router.get("/api/con-bills")
+def api_con_bills(site: int | None = None, status: str | None = None,
+                  user: Employee = Depends(get_current_user), db: Session = Depends(get_db)):
+    _guard(db, user); _ensure()
+    q = db.query(PWConBill)
+    if site:
+        q = q.filter(PWConBill.site_id == site)
+    rows = q.order_by(PWConBill.period_end.desc().nullslast(), PWConBill.id.desc()).limit(500).all()
+    vendors = {v.id: v.name for v in db.query(PWVendor).all()}
+    sites = {s.id: s.name for s in db.query(PWSite).all()}
+    out = [_con_bill_json(db, b, vendors, sites) for b in rows]
+    if status == "open":
+        out = [x for x in out if x["balance"] > 0.5]
+    return {"bills": out, "can_edit": _can_edit(db, user)}
+
+
+@router.get("/api/con-bills/{bid}")
+def api_con_bill_get(bid: int, user: Employee = Depends(get_current_user),
+                     db: Session = Depends(get_db)):
+    _guard(db, user); _ensure()
+    b = db.query(PWConBill).filter(PWConBill.id == bid).first()
+    if not b:
+        raise HTTPException(status_code=404, detail="Not found")
+    vendors = {v.id: v.name for v in db.query(PWVendor).all()}
+    sites = {s.id: s.name for s in db.query(PWSite).all()}
+    data = _con_bill_json(db, b, vendors, sites)
+    data["approvals"] = [{"week_date": a.week_date.isoformat(), "approved": a.approved or 0,
+                          "recommended": a.recommended or 0, "reason": a.reason or ""}
+                         for a in db.query(PWPayApproval).filter(
+                             PWPayApproval.bill_id == bid).order_by(PWPayApproval.week_date).all()]
+    return {"bill": data}
+
+
+@router.post("/api/con-bills")
+async def api_con_bill_save(request: Request, user: Employee = Depends(get_current_user),
+                            db: Session = Depends(get_db)):
+    _guard(db, user); _ensure()
+    if not _can_edit(db, user):
+        raise HTTPException(status_code=403, detail="Read-only access")
+    b = await request.json()
+    sid = b.get("site_id"); vid = b.get("vendor_id")
+    if not sid or not vid:
+        raise HTTPException(status_code=400, detail="Site and vendor are required")
+    import json as _json
+    tds_pct = _num(b.get("tds_pct"), 1)
+    lines, gross, tds, value = _bill_calc(b.get("lines"), tds_pct)
+    if not lines:
+        raise HTTPException(status_code=400, detail="Add at least one line")
+    bid = b.get("id")
+    rec = db.query(PWConBill).filter(PWConBill.id == bid).first() if bid else None
+    if not rec:
+        rec = PWConBill()
+        db.add(rec)
+    rec.site_id = int(sid); rec.vendor_id = int(vid)
+    cat = b.get("category") or "labour"
+    rec.category = cat if cat in [t[0] for t in VENDOR_TYPES] else "labour"
+    rec.bill_no = (b.get("bill_no") or "").strip()
+    rec.bill_date = _pdate_opt(b.get("bill_date"))
+    rec.period_start = _pdate_opt(b.get("period_start"))
+    rec.period_end = _pdate_opt(b.get("period_end"))
+    rec.lines_json = _json.dumps(lines)
+    rec.gross = gross; rec.tds_pct = tds_pct; rec.tds_amount = tds; rec.bill_value = value
+    rec.remarks = (b.get("remarks") or "").strip()
+    if b.get("status") in ("open", "closed"):
+        rec.status = b.get("status")
+    db.commit()
+    return {"ok": True, "id": rec.id, "bill_value": value}
+
+
+@router.delete("/api/con-bills/{bid}")
+def api_con_bill_delete(bid: int, user: Employee = Depends(get_current_user),
+                        db: Session = Depends(get_db)):
+    _guard(db, user); _ensure()
+    if not _can_edit(db, user):
+        raise HTTPException(status_code=403, detail="Read-only access")
+    b = db.query(PWConBill).filter(PWConBill.id == bid).first()
+    if not b:
+        raise HTTPException(status_code=404, detail="Not found")
+    if _bill_paid(db, bid) > 0:
+        raise HTTPException(status_code=400, detail="This bill has payments against it")
+    db.delete(b)
+    db.commit()
+    return {"ok": True}
+
+
+# ------------------------------------------------------------ weekly payment run
+
+@router.get("/api/pay-run2")
+def api_pay_run2(week: str | None = None, site: int | None = None,
+                 user: Employee = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Weekly payment run: every open bill (balance>0) plus any approval already
+    entered for this week, grouped by category."""
+    _guard(db, user); _ensure()
+    w = _parse_date(week)
+    vendors = {v.id: v for v in db.query(PWVendor).all()}
+    sites = {s.id: s.name for s in db.query(PWSite).all()}
+    q = db.query(PWConBill)
+    if site:
+        q = q.filter(PWConBill.site_id == site)
+    bills = q.all()
+    appr = {a.bill_id: a for a in db.query(PWPayApproval).filter(PWPayApproval.week_date == w).all()}
+    rows = []
+    for b in bills:
+        paid = _bill_paid(db, b.id)
+        bal = _r2((b.bill_value or 0) - paid)
+        a = appr.get(b.id)
+        # show if still open, or already has an approval this week
+        if bal <= 0.5 and not a:
+            continue
+        v = vendors.get(b.vendor_id)
+        rows.append({"bill_id": b.id, "site": sites.get(b.site_id, ""), "site_id": b.site_id,
+                     "vendor": (v.name if v else ""), "category": b.category or "labour",
+                     "vtype": (v.vtype if v else "labour"),
+                     "bill_no": b.bill_no or "", "bill_value": b.bill_value or 0,
+                     "paid": paid, "balance": bal,
+                     "recommended": (a.recommended if a else bal),
+                     "approved": (a.approved if a else 0),
+                     "reason": (a.reason if a else (b.remarks or ""))})
+    rows.sort(key=lambda r: (r["category"], r["site"], r["vendor"]))
+    tot = {"recommended": _r2(sum(r["recommended"] or 0 for r in rows)),
+           "approved": _r2(sum(r["approved"] or 0 for r in rows)),
+           "balance": _r2(sum(r["balance"] or 0 for r in rows))}
+    return {"week": w.isoformat(), "rows": rows, "totals": tot,
+            "can_edit": _can_edit(db, user)}
+
+
+@router.post("/api/pay-run2")
+async def api_pay_run2_save(request: Request, user: Employee = Depends(get_current_user),
+                            db: Session = Depends(get_db)):
+    _guard(db, user); _ensure()
+    if not _can_edit(db, user):
+        raise HTTPException(status_code=403, detail="Read-only access")
+    b = await request.json()
+    w = _parse_date(b.get("week"))
+    existing = {a.bill_id: a for a in db.query(PWPayApproval).filter(
+        PWPayApproval.week_date == w).all()}
+    n = 0
+    for r in (b.get("rows") or []):
+        bid = r.get("bill_id")
+        if not bid:
+            continue
+        reco = _num(r.get("recommended"), 0)
+        appr = _num(r.get("approved"), 0)
+        reason = (r.get("reason") or "").strip()
+        a = existing.get(int(bid))
+        if not appr and not reco and not a:
+            continue
+        if not a:
+            bill = db.query(PWConBill).filter(PWConBill.id == int(bid)).first()
+            if not bill:
+                continue
+            a = PWPayApproval(bill_id=int(bid), site_id=bill.site_id,
+                              vendor_id=bill.vendor_id, week_date=w)
+            db.add(a)
+        a.recommended = reco; a.approved = appr; a.reason = reason
+        n += 1
+    db.flush()
+    # auto-close fully paid bills
+    for bill in db.query(PWConBill).filter(PWConBill.status == "open").all():
+        if _bill_paid(db, bill.id) >= (bill.bill_value or 0) - 0.5 and (bill.bill_value or 0) > 0:
+            bill.status = "closed"
+    db.commit()
+    return {"ok": True, "saved": n}
+
+
+@router.get("/api/pay-runs2")
+def api_pay_runs2(user: Employee = Depends(get_current_user), db: Session = Depends(get_db)):
+    """List past weekly runs (distinct week_date) with totals."""
+    _guard(db, user); _ensure()
+    from collections import defaultdict
+    agg = defaultdict(lambda: {"approved": 0.0, "bills": 0})
+    for a in db.query(PWPayApproval).all():
+        k = a.week_date.isoformat()
+        agg[k]["approved"] += float(a.approved or 0)
+        if a.approved:
+            agg[k]["bills"] += 1
+    out = [{"week": k, "approved": _r2(v["approved"]), "bills": v["bills"]}
+           for k, v in sorted(agg.items(), reverse=True)]
+    return {"runs": out[:60]}

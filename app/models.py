@@ -2016,3 +2016,65 @@ class PWChk(Base):
     critical = Column(Boolean, default=False)   # blocks mobilisation
     status = Column(String(20), default="pending")  # pending/doing/done/na
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+
+# ====================================================================
+# Project Operations — Contractor-bill payroll (rebuilt Dec 2026 to
+# match Metfraa's real site process): vendors/contractors raise weekly
+# bills (mandays + OT + machine, or measured work), 1% TDS; a weekly
+# payment run recommends -> approves against each bill with a running
+# balance. Replaces the per-worker daily-muster model.
+# ====================================================================
+
+class PWVendor(Base):
+    __tablename__ = "pw_vendors"
+    id = Column(Integer, primary_key=True)
+    name = Column(String(200), nullable=False)
+    vtype = Column(String(20), default="labour")   # labour / supplier / machinery / vendor
+    erp_no = Column(String(40))                     # SAP B1 business-partner code
+    gstin = Column(String(40))
+    tds_pct = Column(Float, default=1)
+    phone = Column(String(40))
+    pay_ref = Column(String(120))                   # UPI id / last 4 (no full acct)
+    active = Column(Boolean, default=True, nullable=False)
+    notes = Column(String(300))
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+
+class PWConBill(Base):
+    """A contractor/supplier weekly bill for a site."""
+    __tablename__ = "pw_con_bills"
+    id = Column(Integer, primary_key=True)
+    site_id = Column(Integer, ForeignKey("pw_sites.id"), index=True, nullable=False)
+    vendor_id = Column(Integer, ForeignKey("pw_vendors.id"), index=True, nullable=False)
+    category = Column(String(20), default="labour")   # labour / supplier / machinery / vendor
+    bill_no = Column(String(80))
+    bill_date = Column(Date, nullable=True)
+    period_start = Column(Date, nullable=True)
+    period_end = Column(Date, nullable=True)
+    lines_json = Column(Text)        # [{desc, unit, qty, rate, amount}]
+    gross = Column(Float, default=0)
+    tds_pct = Column(Float, default=1)
+    tds_amount = Column(Float, default=0)
+    bill_value = Column(Float, default=0)   # gross - tds (what is payable)
+    remarks = Column(String(400))
+    status = Column(String(20), default="open")   # open / closed
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+
+class PWPayApproval(Base):
+    """One weekly recommend/approve against a bill. A weekly payment run
+    is all approvals that share a week_date."""
+    __tablename__ = "pw_pay_approvals"
+    id = Column(Integer, primary_key=True)
+    bill_id = Column(Integer, ForeignKey("pw_con_bills.id"), index=True, nullable=False)
+    site_id = Column(Integer, ForeignKey("pw_sites.id"), index=True)
+    vendor_id = Column(Integer, ForeignKey("pw_vendors.id"), index=True)
+    week_date = Column(Date, index=True, nullable=False)
+    recommended = Column(Float, default=0)
+    approved = Column(Float, default=0)
+    reason = Column(String(400))
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
