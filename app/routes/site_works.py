@@ -16,7 +16,8 @@ from ..access import get_access
 from ..database import get_db, engine
 from ..deps import get_current_user
 from datetime import date as _date
-from ..models import Employee, PWSite, PWBoqItem, PWJmr, PWMeasurement
+from ..models import (Employee, PWSite, PWBoqItem, PWJmr, PWMeasurement,
+                      PWBill, PWBillLine)
 
 router = APIRouter(prefix="/projects", tags=["site-works"])
 log = logging.getLogger("site_works")
@@ -30,7 +31,7 @@ def _ensure():
     global _ENSURED
     if _ENSURED:
         return
-    for m in (PWSite, PWBoqItem, PWJmr, PWMeasurement):
+    for m in (PWSite, PWBoqItem, PWJmr, PWMeasurement, PWBill, PWBillLine):
         try:
             m.__table__.create(bind=engine, checkfirst=True)
         except Exception as e:  # pragma: no cover
@@ -398,5 +399,215 @@ def api_jmr_delete(jid: int, user: Employee = Depends(get_current_user),
     db.query(PWMeasurement).filter(PWMeasurement.jmr_id == jid).update(
         {PWMeasurement.jmr_id: None}, synchronize_session=False)
     db.delete(j)
+    db.commit()
+    return {"ok": True}
+
+
+# --------------------------------------------------------------- RA bills (slice 3)
+
+def _next_bill(db: Session, sid: int):
+    n = db.query(PWBill).filter(PWBill.site_id == sid).count() + 1
+    return n, f"RA-{_date.today().year}-{n:03d}"
+
+
+def _bill_totals(lines, b) -> dict:
+    """Gross from line amounts; GST added; retention/cess/TDS and advance
+    deducted. net = gross + gst - retention - cess - tds - advance."""
+    gross = round(sum((l.get("amount") if isinstance(l, dict) else l.amount) or 0 for l in lines), 2)
+    ret = round(gross * (b.retention_pct or 0) / 100, 2)
+    cess = round(gross * (b.cess_pct or 0) / 100, 2)
+    tds = round(gross * (b.tds_pct or 0) / 100, 2)
+    gst = round(gross * (b.gst_pct or 0) / 100, 2)
+    adv = round(b.advance_recovery or 0, 2)
+    net = round(gross + gst - ret - cess - tds - adv, 2)
+    return {"gross": gross, "gst": gst, "retention": ret, "cess": cess,
+            "tds": tds, "advance": adv, "net": net}
+
+
+def _signed_measured_by_item(db: Session, sid: int) -> dict:
+    """Total signed-JMR quantity per BOQ item for a site."""
+    out = {}
+    rows = (db.query(PWMeasurement)
+            .join(PWJmr, PWMeasurement.jmr_id == PWJmr.id)
+            .filter(PWMeasurement.site_id == sid, PWJmr.status == "signed").all())
+    for m in rows:
+        if m.boq_item_id:
+            out[m.boq_item_id] = round(out.get(m.boq_item_id, 0) + (m.qty or 0), 3)
+    return out
+
+
+def _billed_by_item(db: Session, sid: int, exclude_bill_id=None) -> dict:
+    """Quantity already billed per BOQ item across the site's existing bills."""
+    out = {}
+    q = (db.query(PWBillLine).join(PWBill, PWBillLine.bill_id == PWBill.id)
+         .filter(PWBill.site_id == sid))
+    if exclude_bill_id:
+        q = q.filter(PWBill.id != exclude_bill_id)
+    for l in q.all():
+        if l.boq_item_id:
+            out[l.boq_item_id] = round(out.get(l.boq_item_id, 0) + (l.qty or 0), 3)
+    return out
+
+
+@router.get("/api/sites/{sid}/bill-builder")
+def api_bill_builder(sid: int, user: Employee = Depends(get_current_user),
+                     db: Session = Depends(get_db)):
+    """Suggested item-rate lines for a new RA bill: measured (signed JMR) minus
+    already billed, per BOQ item, at the BOQ rate."""
+    _guard(db, user)
+    _ensure()
+    s = db.query(PWSite).filter(PWSite.id == sid).first()
+    if not s:
+        raise HTTPException(status_code=404, detail="Site not found")
+    measured = _signed_measured_by_item(db, sid)
+    billed = _billed_by_item(db, sid)
+    lines = []
+    for bq in (db.query(PWBoqItem).filter(PWBoqItem.site_id == sid)
+               .order_by(PWBoqItem.sort_order, PWBoqItem.id).all()):
+        m = measured.get(bq.id, 0)
+        bl = billed.get(bq.id, 0)
+        this_qty = round(m - bl, 3)
+        lines.append({
+            "boq_item_id": bq.id, "code": bq.code or "",
+            "description": bq.description or "", "unit": bq.unit or "",
+            "rate": bq.rate or 0, "measured": m, "billed": bl,
+            "qty": this_qty if this_qty > 0 else 0,
+            "amount": round((this_qty if this_qty > 0 else 0) * (bq.rate or 0), 2)})
+    _, ref = _next_bill(db, sid)
+    return {"lines": lines, "ref": ref,
+            "rates": {"retention_pct": s.retention_pct, "cess_pct": s.cess_pct,
+                      "tds_pct": s.tds_pct, "gst_pct": s.gst_pct},
+            "can_edit": _can_edit(db, user)}
+
+
+def _bill_json(db: Session, b: PWBill, with_lines=False) -> dict:
+    lines = (db.query(PWBillLine).filter(PWBillLine.bill_id == b.id)
+             .order_by(PWBillLine.sort_order, PWBillLine.id).all())
+    t = _bill_totals(lines, b)
+    out = {"id": b.id, "ref": b.ref, "bill_no": b.bill_no,
+           "bill_date": b.bill_date.isoformat() if b.bill_date else "",
+           "bill_type": b.bill_type, "status": b.status,
+           "retention_pct": b.retention_pct, "cess_pct": b.cess_pct,
+           "tds_pct": b.tds_pct, "gst_pct": b.gst_pct,
+           "advance_recovery": b.advance_recovery or 0, "remarks": b.remarks or "",
+           "totals": t}
+    if with_lines:
+        out["lines"] = [{"boq_item_id": l.boq_item_id, "description": l.description or "",
+                         "unit": l.unit or "", "rate": l.rate or 0, "qty": l.qty or 0,
+                         "amount": l.amount or 0} for l in lines]
+    return out
+
+
+@router.get("/api/sites/{sid}/bills")
+def api_bills(sid: int, user: Employee = Depends(get_current_user),
+              db: Session = Depends(get_db)):
+    _guard(db, user)
+    _ensure()
+    rows = db.query(PWBill).filter(PWBill.site_id == sid).order_by(PWBill.id.desc()).all()
+    return {"bills": [_bill_json(db, b) for b in rows], "can_edit": _can_edit(db, user)}
+
+
+def _apply_bill(db: Session, b: PWBill, body: dict):
+    b.bill_date = _parse_date(body.get("bill_date"))
+    b.bill_type = "daywork" if body.get("bill_type") == "daywork" else "item_rate"
+    b.retention_pct = _num(body.get("retention_pct"), b.retention_pct or 0)
+    b.cess_pct = _num(body.get("cess_pct"), b.cess_pct or 0)
+    b.tds_pct = _num(body.get("tds_pct"), b.tds_pct or 0)
+    b.gst_pct = _num(body.get("gst_pct"), b.gst_pct or 0)
+    b.advance_recovery = _num(body.get("advance_recovery"), 0)
+    b.remarks = (body.get("remarks") or "").strip() or None
+
+
+def _save_bill_lines(db: Session, bill_id: int, rows):
+    db.query(PWBillLine).filter(PWBillLine.bill_id == bill_id).delete()
+    for i, it in enumerate(rows, start=1):
+        desc = (it.get("description") or "").strip()
+        qty = _num(it.get("qty"), 0)
+        rate = _num(it.get("rate"), 0)
+        if not desc and not qty:
+            continue
+        db.add(PWBillLine(bill_id=bill_id, boq_item_id=it.get("boq_item_id") or None,
+                          description=desc or None, unit=(it.get("unit") or "").strip() or None,
+                          rate=rate, qty=qty, amount=round(qty * rate, 2), sort_order=i))
+
+
+@router.post("/api/sites/{sid}/bills")
+async def api_bill_create(sid: int, request: Request,
+                          user: Employee = Depends(get_current_user),
+                          db: Session = Depends(get_db)):
+    _guard(db, user)
+    _ensure()
+    if not db.query(PWSite).filter(PWSite.id == sid).first():
+        raise HTTPException(status_code=404, detail="Site not found")
+    body = await request.json()
+    n, ref = _next_bill(db, sid)
+    b = PWBill(site_id=sid, bill_no=n, ref=ref, status="draft")
+    _apply_bill(db, b, body)
+    db.add(b)
+    db.flush()
+    _save_bill_lines(db, b.id, body.get("items") or [])
+    db.commit()
+    return {"ok": True, "id": b.id, "ref": b.ref}
+
+
+@router.get("/api/bills/{bid}")
+def api_bill_detail(bid: int, user: Employee = Depends(get_current_user),
+                    db: Session = Depends(get_db)):
+    _guard(db, user)
+    _ensure()
+    b = db.query(PWBill).filter(PWBill.id == bid).first()
+    if not b:
+        raise HTTPException(status_code=404, detail="Bill not found")
+    s = db.query(PWSite).filter(PWSite.id == b.site_id).first()
+    out = _bill_json(db, b, with_lines=True)
+    out["site"] = {"name": s.name if s else "", "client": (s.client if s else "") or "",
+                   "wo_no": (s.wo_no if s else "") or ""}
+    return out
+
+
+@router.post("/api/bills/{bid}")
+async def api_bill_update(bid: int, request: Request,
+                          user: Employee = Depends(get_current_user),
+                          db: Session = Depends(get_db)):
+    _guard(db, user)
+    _ensure()
+    b = db.query(PWBill).filter(PWBill.id == bid).first()
+    if not b:
+        raise HTTPException(status_code=404, detail="Bill not found")
+    if b.status == "approved":
+        raise HTTPException(status_code=400, detail="An approved bill cannot be edited.")
+    body = await request.json()
+    _apply_bill(db, b, body)
+    _save_bill_lines(db, b.id, body.get("items") or [])
+    db.commit()
+    return {"ok": True}
+
+
+@router.post("/api/bills/{bid}/approve")
+def api_bill_approve(bid: int, user: Employee = Depends(get_current_user),
+                     db: Session = Depends(get_db)):
+    _guard(db, user)
+    _ensure()
+    b = db.query(PWBill).filter(PWBill.id == bid).first()
+    if not b:
+        raise HTTPException(status_code=404, detail="Bill not found")
+    b.status = "approved"
+    b.approved_at = datetime.utcnow()
+    db.commit()
+    return {"ok": True}
+
+
+@router.post("/api/bills/{bid}/delete")
+def api_bill_delete(bid: int, user: Employee = Depends(get_current_user),
+                    db: Session = Depends(get_db)):
+    _guard(db, user)
+    _ensure()
+    b = db.query(PWBill).filter(PWBill.id == bid).first()
+    if not b:
+        raise HTTPException(status_code=404, detail="Bill not found")
+    if b.status == "approved":
+        raise HTTPException(status_code=400, detail="An approved bill cannot be deleted.")
+    db.query(PWBillLine).filter(PWBillLine.bill_id == bid).delete()
+    db.delete(b)
     db.commit()
     return {"ok": True}

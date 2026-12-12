@@ -266,6 +266,142 @@
     </div>
   </div>
 
+  <!-- ============ RA BILLS ============ -->
+  <div x-show="tab === 'bills'">
+    <div class="flex items-center justify-between mb-4 gap-3 flex-wrap">
+      <div class="flex items-center gap-2">
+        <label class="lbl">Site</label>
+        <select x-model.number="billSite" @change="loadBills()" class="rounded-lg border-metfraa-gray-300 text-sm min-w-[220px]">
+          <option :value="0">Select a site…</option>
+          <template x-for="s in sites" :key="s.id"><option :value="s.id" x-text="s.name"></option></template>
+        </select>
+      </div>
+      <button x-show="billSite && canEdit" @click="newBill()" class="px-4 py-2 rounded-lg bg-metfraa-blue text-white text-xs font-bold">+ New RA bill</button>
+    </div>
+    <div x-show="!billSite" class="bg-white rounded-lg ring-1 ring-metfraa-gray-200 py-10 text-center text-metfraa-gray-400">Pick a site to view its RA bills.</div>
+    <div x-show="billSite" class="bg-white rounded-lg ring-1 ring-metfraa-gray-200 overflow-x-auto">
+      <table class="w-full text-sm">
+        <thead><tr class="text-left lbl border-b border-metfraa-gray-100">
+          <th class="py-2 px-3">Ref</th><th class="py-2 px-3">Date</th><th class="py-2 px-3">Type</th>
+          <th class="py-2 px-3 text-right">Gross</th><th class="py-2 px-3 text-right">Net payable</th>
+          <th class="py-2 px-3">Status</th><th class="px-3"></th></tr></thead>
+        <tbody class="divide-y divide-metfraa-gray-100">
+          <template x-for="b in bills" :key="b.id">
+            <tr>
+              <td class="py-2 px-3 font-semibold" x-text="b.ref"></td>
+              <td class="py-2 px-3 text-metfraa-gray-600" x-text="b.bill_date || '—'"></td>
+              <td class="py-2 px-3 text-metfraa-gray-600" x-text="b.bill_type==='daywork'?'Daywork':'Item-rate'"></td>
+              <td class="py-2 px-3 text-right mono" x-text="fmt(b.totals.gross)"></td>
+              <td class="py-2 px-3 text-right mono font-semibold" x-text="fmt(b.totals.net)"></td>
+              <td class="py-2 px-3"><span class="text-xs font-semibold px-2 py-0.5 rounded-full" :class="b.status==='approved'?'bg-green-50 text-green-700':'bg-amber-50 text-amber-700'" x-text="b.status==='approved'?'Approved':'Draft'"></span></td>
+              <td class="py-2 px-3 text-right whitespace-nowrap">
+                <button @click="viewBill(b.id)" class="px-2 py-1 text-xs font-bold text-metfraa-blue">View</button>
+                <button x-show="canEdit && b.status!=='approved'" @click="editBill(b.id)" class="px-2 py-1 text-xs font-bold text-metfraa-ink">Edit</button>
+                <button x-show="canEdit && b.status!=='approved'" @click="approveBill(b)" class="px-2 py-1 text-xs font-bold text-green-700">Approve</button>
+                <button x-show="canEdit && b.status!=='approved'" @click="delBill(b)" class="px-2 py-1 text-xs font-bold text-red-600">Delete</button>
+              </td>
+            </tr>
+          </template>
+          <tr x-show="!bills.length"><td colspan="7" class="py-6 text-center text-metfraa-gray-400">No RA bills yet. Sign a JMR, then create a bill.</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- ============ RA bill builder modal ============ -->
+  <div x-show="billModal" x-cloak class="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/40" @click.self="billModal=false">
+    <div class="bg-white w-full sm:max-w-4xl sm:rounded-xl rounded-t-xl p-5 max-h-[94vh] overflow-auto">
+      <div class="flex items-center justify-between mb-3">
+        <div class="display text-lg font-semibold" x-text="billEditId?'Edit RA bill':'New RA bill'"></div>
+        <button @click="billModal=false" class="text-metfraa-gray-400 text-xl">&times;</button>
+      </div>
+      <div class="grid grid-cols-2 sm:grid-cols-3 gap-3 mb-3">
+        <div><label class="lbl block mb-1">Bill date</label><input type="date" x-model="billForm.bill_date" class="w-full rounded-lg border-metfraa-gray-300 text-sm"></div>
+        <div><label class="lbl block mb-1">Type</label><select x-model="billForm.bill_type" class="w-full rounded-lg border-metfraa-gray-300 text-sm"><option value="item_rate">Item-rate</option><option value="daywork">Daywork</option></select></div>
+        <div class="flex items-end"><button @click="billRows.push({boq_item_id:'',description:'',unit:'',qty:0,rate:0})" class="px-3 py-2 rounded-lg ring-1 ring-metfraa-gray-200 text-xs font-bold text-metfraa-blue">+ Add line</button></div>
+      </div>
+      <div class="overflow-x-auto ring-1 ring-metfraa-gray-200 rounded-lg mb-3">
+        <table class="w-full text-sm">
+          <thead><tr class="text-left lbl border-b border-metfraa-gray-100">
+            <th class="py-2 px-2">Description</th><th class="py-2 px-2 w-16">Unit</th>
+            <th class="py-2 px-2 text-right w-24">Qty</th><th class="py-2 px-2 text-right w-28">Rate</th>
+            <th class="py-2 px-2 text-right w-32">Amount</th><th class="px-1 w-8"></th></tr></thead>
+          <tbody class="divide-y divide-metfraa-gray-100">
+            <template x-for="(r,idx) in billRows" :key="idx">
+              <tr>
+                <td class="py-1 px-1">
+                  <input x-model="r.description" class="w-full text-sm border-0 bg-transparent focus:ring-0 px-1" placeholder="Item / work done">
+                  <span x-show="r.measured!==undefined" class="text-[10px] text-metfraa-gray-400" x-text="'measured '+num(r.measured)+' · billed '+num(r.billed)"></span>
+                </td>
+                <td class="py-1 px-1"><input x-model="r.unit" class="w-14 text-sm border-0 bg-transparent focus:ring-0 px-1"></td>
+                <td class="py-1 px-1"><input type="number" step="any" x-model.number="r.qty" class="w-full text-sm border-0 bg-transparent focus:ring-0 px-1 text-right"></td>
+                <td class="py-1 px-1"><input type="number" step="any" x-model.number="r.rate" class="w-full text-sm border-0 bg-transparent focus:ring-0 px-1 text-right"></td>
+                <td class="py-1 px-2 text-right mono" x-text="fmt((r.qty||0)*(r.rate||0))"></td>
+                <td class="py-1 px-1 text-center"><button @click="billRows.splice(idx,1)" class="text-metfraa-gray-300 hover:text-red-500 text-lg leading-none">&times;</button></td>
+              </tr>
+            </template>
+            <tr x-show="!billRows.length"><td colspan="6" class="py-5 text-center text-metfraa-gray-400 text-xs">No lines. Item-rate bills auto-fill from signed JMRs; add lines for daywork.</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="grid sm:grid-cols-2 gap-4">
+        <div class="space-y-2">
+          <div class="lbl mb-1">Deductions (%)</div>
+          <div class="grid grid-cols-4 gap-2">
+            <div><label class="text-xs text-metfraa-gray-500 block mb-1">Retention</label><input type="number" step="0.01" x-model.number="billForm.retention_pct" class="w-full rounded-lg border-metfraa-gray-300 text-sm"></div>
+            <div><label class="text-xs text-metfraa-gray-500 block mb-1">Cess</label><input type="number" step="0.01" x-model.number="billForm.cess_pct" class="w-full rounded-lg border-metfraa-gray-300 text-sm"></div>
+            <div><label class="text-xs text-metfraa-gray-500 block mb-1">TDS</label><input type="number" step="0.01" x-model.number="billForm.tds_pct" class="w-full rounded-lg border-metfraa-gray-300 text-sm"></div>
+            <div><label class="text-xs text-metfraa-gray-500 block mb-1">GST</label><input type="number" step="0.01" x-model.number="billForm.gst_pct" class="w-full rounded-lg border-metfraa-gray-300 text-sm"></div>
+          </div>
+          <div><label class="text-xs text-metfraa-gray-500 block mb-1">Advance recovery (₹)</label><input type="number" step="any" x-model.number="billForm.advance_recovery" class="w-full rounded-lg border-metfraa-gray-300 text-sm"></div>
+          <div><label class="text-xs text-metfraa-gray-500 block mb-1">Remarks</label><input x-model="billForm.remarks" class="w-full rounded-lg border-metfraa-gray-300 text-sm"></div>
+        </div>
+        <div class="bg-metfraa-gray-50 rounded-lg p-4 text-sm space-y-1.5">
+          <div class="flex justify-between"><span class="text-metfraa-gray-500">Gross value</span><span class="mono font-semibold" x-text="fmt(bt.gross)"></span></div>
+          <div class="flex justify-between"><span class="text-metfraa-gray-500">+ GST</span><span class="mono" x-text="fmt(bt.gst)"></span></div>
+          <div class="flex justify-between text-red-600"><span>− Retention</span><span class="mono" x-text="fmt(bt.retention)"></span></div>
+          <div class="flex justify-between text-red-600"><span>− Cess</span><span class="mono" x-text="fmt(bt.cess)"></span></div>
+          <div class="flex justify-between text-red-600"><span>− TDS</span><span class="mono" x-text="fmt(bt.tds)"></span></div>
+          <div class="flex justify-between text-red-600"><span>− Advance</span><span class="mono" x-text="fmt(bt.advance)"></span></div>
+          <div class="flex justify-between border-t border-metfraa-gray-200 pt-1.5 mt-1.5 text-base font-bold"><span>Net payable</span><span class="mono" x-text="fmt(bt.net)"></span></div>
+        </div>
+      </div>
+      <button @click="saveBill()" :disabled="billSaving" class="w-full mt-4 py-2.5 rounded-lg bg-metfraa-blue text-white text-sm font-bold disabled:opacity-50" x-text="billSaving?'Saving…':(billEditId?'Save changes':'Create bill')"></button>
+    </div>
+  </div>
+
+  <!-- ============ RA bill view modal ============ -->
+  <div x-show="billView" x-cloak class="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/40" @click.self="billView=null">
+    <div class="bg-white w-full sm:max-w-3xl sm:rounded-xl rounded-t-xl p-5 max-h-[92vh] overflow-auto">
+      <div class="flex items-center justify-between mb-3">
+        <div><div class="display text-lg font-semibold" x-text="billView?.ref"></div>
+          <div class="text-xs text-metfraa-gray-500" x-text="(billView?.site.name||'')+' · '+(billView?.bill_date||'')+' · '+(billView?.status==='approved'?'Approved':'Draft')"></div></div>
+        <button @click="billView=null" class="text-metfraa-gray-400 text-xl">&times;</button>
+      </div>
+      <div class="overflow-x-auto ring-1 ring-metfraa-gray-200 rounded-lg mb-3">
+        <table class="w-full text-xs">
+          <thead><tr class="text-left lbl border-b border-metfraa-gray-100"><th class="py-1.5 px-2">Description</th><th class="py-1.5 px-2">Unit</th><th class="py-1.5 px-2 text-right">Qty</th><th class="py-1.5 px-2 text-right">Rate</th><th class="py-1.5 px-2 text-right">Amount</th></tr></thead>
+          <tbody class="divide-y divide-metfraa-gray-100">
+            <template x-for="(l,i) in (billView?.lines||[])" :key="i">
+              <tr><td class="py-1 px-2" x-text="l.description||'—'"></td><td class="py-1 px-2" x-text="l.unit"></td>
+                <td class="py-1 px-2 text-right mono" x-text="num(l.qty)"></td><td class="py-1 px-2 text-right mono" x-text="num(l.rate)"></td>
+                <td class="py-1 px-2 text-right mono" x-text="fmt(l.amount)"></td></tr>
+            </template>
+          </tbody>
+        </table>
+      </div>
+      <div class="bg-metfraa-gray-50 rounded-lg p-4 text-sm space-y-1.5 sm:max-w-xs sm:ml-auto" x-show="billView">
+        <div class="flex justify-between"><span class="text-metfraa-gray-500">Gross value</span><span class="mono font-semibold" x-text="fmt(billView?.totals.gross)"></span></div>
+        <div class="flex justify-between"><span class="text-metfraa-gray-500" x-text="'+ GST ('+(billView?.gst_pct)+'%)'"></span><span class="mono" x-text="fmt(billView?.totals.gst)"></span></div>
+        <div class="flex justify-between text-red-600"><span x-text="'− Retention ('+(billView?.retention_pct)+'%)'"></span><span class="mono" x-text="fmt(billView?.totals.retention)"></span></div>
+        <div class="flex justify-between text-red-600"><span x-text="'− Cess ('+(billView?.cess_pct)+'%)'"></span><span class="mono" x-text="fmt(billView?.totals.cess)"></span></div>
+        <div class="flex justify-between text-red-600"><span x-text="'− TDS ('+(billView?.tds_pct)+'%)'"></span><span class="mono" x-text="fmt(billView?.totals.tds)"></span></div>
+        <div class="flex justify-between text-red-600"><span>− Advance</span><span class="mono" x-text="fmt(billView?.totals.advance)"></span></div>
+        <div class="flex justify-between border-t border-metfraa-gray-200 pt-1.5 mt-1.5 text-base font-bold"><span>Net payable</span><span class="mono" x-text="fmt(billView?.totals.net)"></span></div>
+      </div>
+    </div>
+  </div>
+
   <!-- ============ Site add/edit drawer ============ -->
   <div x-show="drawer" x-cloak class="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/40" @click.self="drawer=false">
     <div class="bg-white w-full sm:max-w-lg sm:rounded-xl rounded-t-xl p-5 max-h-[92vh] overflow-auto">
@@ -300,12 +436,13 @@
 <script>
 function siteWorks(){
   return {
-    tabs:[{id:'sites',label:'Sites'},{id:'boq',label:'BOQ & Rates'},{id:'meas',label:'Measurements'},{id:'jmr',label:'JMR'}],
+    tabs:[{id:'sites',label:'Sites'},{id:'boq',label:'BOQ & Rates'},{id:'meas',label:'Measurements'},{id:'jmr',label:'JMR'},{id:'bills',label:'RA Bills'}],
     tab:'sites', sites:[], canEdit:false, showClosed:false,
     drawer:false, form:{},
     boqSite:0, boq:[], boqSaving:false,
     measSite:0, meas:[], boqOpts:[], measSaving:false,
     jmrSite:0, jmrs:[], jmrAvail:0, jmrForm:{}, jmrModal:false, jmrView:null,
+    billSite:0, bills:[], billModal:false, billEditId:null, billRows:[], billForm:{}, billSaving:false, billView:null,
     get boqTotal(){ return this.boq.reduce((t,i)=>t+(Number(i.qty)||0)*(Number(i.rate)||0),0); },
     fmt(n){ return '₹' + (Number(n)||0).toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2}); },
     num(n){ return (Number(n)||0).toLocaleString('en-IN',{maximumFractionDigits:3}); },
@@ -400,6 +537,64 @@ function siteWorks(){
       const r = await fetch('/projects/api/jmr/'+j.id+'/delete',{method:'POST'});
       if(!r.ok){ const d=await r.json().catch(()=>({})); this.say(d.detail||'Failed','error'); return; }
       await this.loadJmr(); this.say('JMR discarded');
+    },
+
+    // ----- RA bills -----
+    get bt(){
+      const f=this.billForm||{};
+      const gross=Math.round(this.billRows.reduce((t,r)=>t+(Number(r.qty)||0)*(Number(r.rate)||0),0)*100)/100;
+      const p=k=>Math.round(gross*(Number(f[k])||0))/100;
+      const gst=p('gst_pct'), ret=p('retention_pct'), cess=p('cess_pct'), tds=p('tds_pct'), adv=Math.round((Number(f.advance_recovery)||0)*100)/100;
+      return {gross, gst, retention:ret, cess, tds, advance:adv, net:Math.round((gross+gst-ret-cess-tds-adv)*100)/100};
+    },
+    async loadBills(){
+      if(!this.billSite){ this.bills=[]; return; }
+      const r = await fetch('/projects/api/sites/'+this.billSite+'/bills');
+      if(r.ok){ const d=await r.json(); this.bills=d.bills; this.canEdit=d.can_edit; }
+    },
+    async newBill(){
+      const r = await fetch('/projects/api/sites/'+this.billSite+'/bill-builder');
+      if(!r.ok){ this.say('Failed to build','error'); return; }
+      const d = await r.json();
+      this.billEditId=null;
+      this.billRows = d.lines.filter(l=>l.qty>0 || l.measured>0).map(l=>({boq_item_id:l.boq_item_id,description:((l.code?l.code+' ':'')+l.description),unit:l.unit,qty:l.qty,rate:l.rate,measured:l.measured,billed:l.billed}));
+      this.billForm = {bill_date:this.today(), bill_type:'item_rate', ...d.rates, advance_recovery:0, remarks:''};
+      this.billModal=true;
+    },
+    async editBill(id){
+      const r = await fetch('/projects/api/bills/'+id);
+      if(!r.ok){ this.say('Failed','error'); return; }
+      const d = await r.json();
+      this.billEditId=id;
+      this.billRows = d.lines.map(l=>({boq_item_id:l.boq_item_id,description:l.description,unit:l.unit,qty:l.qty,rate:l.rate}));
+      this.billForm = {bill_date:d.bill_date||this.today(), bill_type:d.bill_type, retention_pct:d.retention_pct, cess_pct:d.cess_pct, tds_pct:d.tds_pct, gst_pct:d.gst_pct, advance_recovery:d.advance_recovery, remarks:d.remarks};
+      this.billModal=true;
+    },
+    async saveBill(){
+      this.billSaving=true;
+      try{
+        const payload = {...this.billForm, items:this.billRows};
+        const url = this.billEditId ? '/projects/api/bills/'+this.billEditId : '/projects/api/sites/'+this.billSite+'/bills';
+        const r = await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
+        if(!r.ok){ const d=await r.json().catch(()=>({})); this.say(d.detail||'Failed','error'); return; }
+        this.billModal=false; await this.loadBills(); this.say(this.billEditId?'Bill saved':'Bill created');
+      } finally { this.billSaving=false; }
+    },
+    async viewBill(id){
+      const r = await fetch('/projects/api/bills/'+id);
+      if(r.ok){ this.billView = await r.json(); }
+    },
+    async approveBill(b){
+      if(!confirm('Approve RA bill '+b.ref+'? It locks and its quantities count as billed.')) return;
+      const r = await fetch('/projects/api/bills/'+b.id+'/approve',{method:'POST'});
+      if(!r.ok){ this.say('Failed','error'); return; }
+      await this.loadBills(); this.say('Bill approved');
+    },
+    async delBill(b){
+      if(!confirm('Delete draft bill '+b.ref+'?')) return;
+      const r = await fetch('/projects/api/bills/'+b.id+'/delete',{method:'POST'});
+      if(!r.ok){ const d=await r.json().catch(()=>({})); this.say(d.detail||'Failed','error'); return; }
+      await this.loadBills(); this.say('Bill deleted');
     },
   };
 }

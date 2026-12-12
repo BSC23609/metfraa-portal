@@ -1822,3 +1822,36 @@ class PWMeasurement(Base):
     remarks = Column(String(300))
     sort_order = Column(Integer, default=0)
     created_at = Column(DateTime, default=datetime.utcnow)
+
+
+class PWBill(Base):
+    __tablename__ = "pw_bills"
+    id = Column(Integer, primary_key=True)
+    site_id = Column(Integer, ForeignKey("pw_sites.id"), index=True, nullable=False)
+    ref = Column(String(40))
+    bill_no = Column(Integer)
+    bill_date = Column(Date)
+    bill_type = Column(String(20), default="item_rate")  # item_rate / daywork
+    status = Column(String(20), default="draft", nullable=False)  # draft / approved
+    # Deduction rates snapshotted from the site at creation (editable per bill).
+    retention_pct = Column(Float, default=5)
+    cess_pct = Column(Float, default=1)
+    tds_pct = Column(Float, default=2)
+    gst_pct = Column(Float, default=18)
+    advance_recovery = Column(Float, default=0)
+    remarks = Column(Text)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    approved_at = Column(DateTime)
+
+
+class PWBillLine(Base):
+    __tablename__ = "pw_bill_lines"
+    id = Column(Integer, primary_key=True)
+    bill_id = Column(Integer, ForeignKey("pw_bills.id"), index=True, nullable=False)
+    boq_item_id = Column(Integer, ForeignKey("pw_boq_items.id"), index=True)  # nullable (daywork/extra)
+    description = Column(Text)
+    unit = Column(String(30))
+    rate = Column(Float, default=0)
+    qty = Column(Float, default=0)
+    amount = Column(Float, default=0)
+    sort_order = Column(Integer, default=0)
