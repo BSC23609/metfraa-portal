@@ -13,23 +13,40 @@
     </div>
   </div>
 
-  <!-- Mode switch -->
-  <div class="inline-flex rounded-xl bg-metfraa-gray-100 p-1 mb-5">
-    <button @click="setMode('mgmt')"
-      :class="mode==='mgmt' ? 'bg-white text-metfraa-ink shadow-sm' : 'text-metfraa-gray-500 hover:text-metfraa-ink'"
-      class="px-5 py-2 rounded-lg text-sm font-bold">Project Management</button>
-    <button @click="setMode('wages')"
-      :class="mode==='wages' ? 'bg-white text-metfraa-ink shadow-sm' : 'text-metfraa-gray-500 hover:text-metfraa-ink'"
-      class="px-5 py-2 rounded-lg text-sm font-bold">Daily Wages</button>
+  <!-- Landing: two large blocks -->
+  <div x-show="view==='landing'" class="grid sm:grid-cols-2 gap-5 mt-2">
+    <button @click="openModule('mgmt')" class="group text-left bg-white rounded-2xl border border-metfraa-gray-200 hover:border-metfraa-blue hover:shadow-lg transition p-7">
+      <div class="w-12 h-12 rounded-xl bg-metfraa-blue/10 text-metfraa-blue flex items-center justify-center mb-4">
+        <svg xmlns="http://www.w3.org/2000/svg" class="w-7 h-7" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M3 21h18M5 21V7l7-4 7 4v14M9 9h.01M9 13h.01M9 17h.01M15 9h.01M15 13h.01M15 17h.01"/></svg>
+      </div>
+      <div class="text-xl font-bold text-metfraa-ink group-hover:text-metfraa-blue">Project Management</div>
+      <p class="text-sm text-metfraa-gray-500 mt-2 leading-relaxed">Run the project: site board, mobilisation, daily reports, labour register, measurements, JMR, RA bills, BOQ &amp; rates, and setup.</p>
+      <div class="mt-4 inline-flex items-center gap-1 text-sm font-bold text-metfraa-blue">Open <span class="group-hover:translate-x-0.5 transition">&rarr;</span></div>
+    </button>
+    <button @click="openModule('wages')" class="group text-left bg-white rounded-2xl border border-metfraa-gray-200 hover:border-metfraa-blue hover:shadow-lg transition p-7">
+      <div class="w-12 h-12 rounded-xl bg-metfraa-blue/10 text-metfraa-blue flex items-center justify-center mb-4">
+        <svg xmlns="http://www.w3.org/2000/svg" class="w-7 h-7" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V6m0 10v2m0-2c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+      </div>
+      <div class="text-xl font-bold text-metfraa-ink group-hover:text-metfraa-blue">Daily Wages</div>
+      <p class="text-sm text-metfraa-gray-500 mt-2 leading-relaxed">Site payroll: labour master, daily attendance muster, weekly pay (Sat&ndash;Fri), advances, and an all-sites view.</p>
+      <div class="mt-4 inline-flex items-center gap-1 text-sm font-bold text-metfraa-blue">Open <span class="group-hover:translate-x-0.5 transition">&rarr;</span></div>
+    </button>
   </div>
 
-  <!-- Tabs -->
-  <div class="flex gap-1 mb-6 border-b border-metfraa-gray-200 flex-wrap">
-    <template x-for="t in tabs" :key="t.id">
-      <button @click="tab = t.id"
-        :class="tab === t.id ? 'border-metfraa-blue text-metfraa-ink' : 'border-transparent text-metfraa-gray-500 hover:text-metfraa-ink'"
-        class="px-4 py-2 text-sm font-bold border-b-2" x-text="t.label"></button>
-    </template>
+  <!-- Module header + tabs -->
+  <div x-show="view==='module'">
+    <div class="flex items-center gap-3 mb-4">
+      <button @click="backToLanding()" class="inline-flex items-center gap-1 text-sm font-semibold text-metfraa-gray-500 hover:text-metfraa-ink">&larr; Project Operations</button>
+      <span class="text-metfraa-gray-300">/</span>
+      <span class="text-sm font-bold text-metfraa-ink" x-text="mode==='wages'?'Daily Wages':'Project Management'"></span>
+    </div>
+    <div class="flex gap-1 mb-6 border-b border-metfraa-gray-200 flex-wrap">
+      <template x-for="t in tabs" :key="t.id">
+        <button @click="tab = t.id"
+          :class="tab === t.id ? 'border-metfraa-blue text-metfraa-ink' : 'border-transparent text-metfraa-gray-500 hover:text-metfraa-ink'"
+          class="px-4 py-2 text-sm font-bold border-b-2" x-text="t.label"></button>
+      </template>
+    </div>
   </div>
 
   <!-- ============ SITES ============ -->
@@ -1273,12 +1290,14 @@
 <script>
 function siteWorks(){
   return {
-    mode:'mgmt',
+    view:'landing', mode:'mgmt',
+    openModule(m){ this.view='module'; this.mode=m; const t=(m==='wages'?'att':'board'); if(this.tab===t){ this.onTab(t); } else { this.tab=t; } },
+    backToLanding(){ this.view='landing'; this.tab=''; },
     mgmtTabs:[{id:'board',label:'Site board'},{id:'mob',label:'Mobilisation'},{id:'daily',label:'Daily report'},{id:'labreg',label:'Labour register'},{id:'meas',label:'Measurements'},{id:'jmr',label:'JMR'},{id:'bills',label:'RA Bills'},{id:'boq',label:'BOQ & Rates'},{id:'sites',label:'Sites'},{id:'setup',label:'Setup'}],
     wageTabs:[{id:'att',label:'Attendance'},{id:'pay',label:'Weekly Pay'},{id:'labour',label:'Labour master'},{id:'adv',label:'Advances'},{id:'allsites',label:'All sites'},{id:'setup',label:'Setup'}],
     get tabs(){ return this.mode==='wages' ? this.wageTabs : this.mgmtTabs; },
     setMode(m){ this.mode=m; this.tab = (m==='wages' ? 'att' : 'board'); },
-    tab:'board', sites:[], canEdit:false, showClosed:false,
+    tab:'', sites:[], canEdit:false, showClosed:false,
     drawer:false, form:{},
     boqSite:0, boq:[], boqSaving:false, poBusy:false, poModal:false, poCandidates:[],
     measSite:0, meas:[], boqOpts:[], measSaving:false,
@@ -1336,7 +1355,6 @@ function siteWorks(){
       await this.loadSites();
       this.$watch('tab', v=>this.onTab(v));
       this.$watch('paySite', ()=>this.onPaySite());
-      this.onTab(this.tab);
     },
     onTab(v){
       if(v==='setup'){ this.loadConfig(); return; }
@@ -1517,7 +1535,7 @@ function siteWorks(){
       const r = await fetch('/projects/api/all-sites?date='+encodeURIComponent(this.allDate||this.today()));
       if(r.ok) this.allsites = await r.json();
     },
-    goToSitePay(id){ this.setMode('wages'); this.paySite=id; this.tab='pay'; },
+    goToSitePay(id){ this.view='module'; this.mode='wages'; this.paySite=id; this.tab='pay'; },
     // ----- daily report -----
     async loadDpr(){
       if(!this.dailySite){ return; }
