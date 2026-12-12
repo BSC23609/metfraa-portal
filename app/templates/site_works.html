@@ -730,6 +730,170 @@
     </div>
   </div>
 
+  <!-- ============ SITE BOARD (dashboard) ============ -->
+  <div x-show="tab === 'board'">
+    <div class="flex flex-wrap items-center gap-3 mb-5">
+      <select x-model.number="boardSite" @change="loadBoard()" class="rounded-lg border-metfraa-gray-300 text-sm font-semibold">
+        <option value="0">— Select a site —</option>
+        <template x-for="s in sites" :key="s.id"><option :value="s.id" x-text="s.name + (s.status==='closed'?' (closed)':'')"></option></template>
+      </select>
+    </div>
+    <template x-if="!boardSite || !board"><p class="text-sm text-metfraa-gray-500">Select a site to see its board.</p></template>
+    <div x-show="board" class="space-y-5">
+      <!-- banners -->
+      <div x-show="board && board.mob_critical" class="rounded-lg bg-red-50 border border-red-200 text-red-800 text-sm px-4 py-2.5"><b x-text="board && board.mob_critical+' item(s) must be closed before the site can start.'"></b> <button @click="tab='mob'" class="underline font-semibold">Open the list</button></div>
+      <div x-show="board && !board.mob_critical && board.mob_open" class="rounded-lg bg-metfraa-gray-50 border border-metfraa-gray-200 text-sm px-4 py-2.5"><span x-text="board && board.mob_open+' mobilisation item(s) still open.'"></span> <button @click="tab='mob'" class="underline font-semibold text-metfraa-blue">Open the list</button></div>
+      <div x-show="board && !board.has_dpr_today" class="rounded-lg bg-amber-50 border border-amber-200 text-amber-800 text-sm px-4 py-2.5">No daily report for today (<span x-text="board && board.today"></span>) yet. <button @click="tab='daily'" class="underline font-semibold">Fill it now</button></div>
+      <div x-show="board && board.pending_jmr" class="rounded-lg bg-metfraa-gray-50 border border-metfraa-gray-200 text-sm px-4 py-2.5"><span x-text="board && board.pending_jmr+' measurement/JMR draft(s) pending.'"></span> <button @click="tab='jmr'" class="underline font-semibold text-metfraa-blue">Open JMR</button></div>
+
+      <!-- tiles -->
+      <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
+        <div class="bg-white rounded-xl border border-metfraa-gray-200 p-4"><div class="text-xs text-metfraa-gray-500">Work order value</div><div class="text-xl font-bold text-metfraa-ink" x-text="fmtShort(board.contract_value)"></div><div class="text-xs text-metfraa-gray-400" x-text="board.wo_no?('WO '+board.wo_no):'from BOQ'"></div></div>
+        <div class="bg-white rounded-xl border border-metfraa-gray-200 p-4"><div class="text-xs text-metfraa-gray-500">Work done (approved)</div><div class="text-xl font-bold text-metfraa-ink" x-text="fmtShort(board.done_value)"></div><div class="text-xs text-metfraa-gray-400" x-text="board.pct+'% of WO'"></div></div>
+        <div class="bg-white rounded-xl border border-metfraa-gray-200 p-4"><div class="text-xs text-metfraa-gray-500">Billed so far</div><div class="text-xl font-bold text-metfraa-ink" x-text="fmtShort(board.billed_value)"></div><div class="text-xs text-metfraa-gray-400" x-text="board.n_bills+' RA bill(s)'"></div></div>
+        <div class="bg-white rounded-xl border border-metfraa-gray-200 p-4"><div class="text-xs text-metfraa-gray-500">Received</div><div class="text-xl font-bold text-metfraa-ink" x-text="fmtShort(board.received_value)"></div><div class="text-xs text-metfraa-gray-400" x-text="'outstanding '+fmtShort(board.outstanding)"></div></div>
+        <div class="bg-white rounded-xl border border-metfraa-gray-200 p-4"><div class="text-xs text-metfraa-gray-500">Measured, not billed</div><div class="text-xl font-bold text-metfraa-ink" x-text="fmtShort(board.unbilled_value)"></div><div class="text-xs text-metfraa-gray-400" x-text="board.unbilled_count+' item(s) ready'"></div></div>
+        <div class="bg-white rounded-xl border border-metfraa-gray-200 p-4"><div class="text-xs text-metfraa-gray-500">Labour today</div><div class="text-xl font-bold text-metfraa-ink" x-text="board.labour_today!=null?board.labour_today:'—'"></div><div class="text-xs text-metfraa-gray-400" x-text="board.labour_today!=null?'entered by site':'not entered'"></div></div>
+        <div class="bg-white rounded-xl border border-metfraa-gray-200 p-4"><div class="text-xs text-metfraa-gray-500">Mandays this month</div><div class="text-xl font-bold text-metfraa-ink" x-text="board.mandays_month"></div><div class="text-xs text-metfraa-gray-400" x-text="board.days_month+' days reported'"></div></div>
+        <div class="bg-white rounded-xl border border-metfraa-gray-200 p-4"><div class="text-xs text-metfraa-gray-500">Site days elapsed</div><div class="text-xl font-bold text-metfraa-ink" x-text="board.days_elapsed!=null?board.days_elapsed:'—'"></div><div class="text-xs text-metfraa-gray-400" x-text="board.end_date?('ends '+board.end_date):'no end date'"></div></div>
+      </div>
+
+      <!-- progress -->
+      <div class="bg-white rounded-xl border border-metfraa-gray-200 p-5">
+        <div class="flex items-center justify-between mb-2"><div class="font-bold text-metfraa-ink">Physical progress</div><div class="text-sm text-metfraa-gray-500" x-text="board.pct+'%'"></div></div>
+        <div class="w-full h-2.5 rounded-full bg-metfraa-gray-100 overflow-hidden"><div class="h-full bg-metfraa-blue" :style="'width:'+Math.min(100,board.pct)+'%'"></div></div>
+        <p class="text-xs text-metfraa-gray-400 mt-2">Value-weighted: approved measured quantity × rate against BOQ quantity × rate. Only signed-off JMR quantities count.</p>
+      </div>
+
+      <!-- item-wise -->
+      <div class="bg-white rounded-xl border border-metfraa-gray-200 p-5">
+        <div class="font-bold text-metfraa-ink mb-3">Item-wise progress</div>
+        <template x-if="!board.items.length"><p class="text-sm text-metfraa-gray-500">No BOQ yet. Add BOQ items and rates to see progress.</p></template>
+        <div x-show="board.items.length" class="overflow-x-auto"><table class="w-full text-sm">
+          <thead class="text-metfraa-gray-500"><tr class="text-left"><th class="py-1 font-semibold">Item</th><th class="py-1 font-semibold">Unit</th><th class="py-1 font-semibold text-right">BOQ qty</th><th class="py-1 font-semibold text-right">Done</th><th class="py-1 font-semibold text-right">%</th><th class="py-1 font-semibold text-right">Balance value</th></tr></thead>
+          <tbody>
+            <template x-for="(it,i) in board.items" :key="i">
+              <tr class="border-t border-metfraa-gray-100"><td class="py-1.5"><div class="font-medium text-metfraa-ink" x-text="it.desc||it.code||'—'"></div><div class="text-xs text-metfraa-gray-400" x-text="it.code"></div></td>
+                <td class="py-1.5" x-text="it.unit"></td><td class="py-1.5 text-right" x-text="num(it.qty)"></td><td class="py-1.5 text-right" x-text="num(it.done)"></td>
+                <td class="py-1.5 text-right" x-text="Math.round(it.pct)+'%'"></td><td class="py-1.5 text-right" x-text="fmtShort(it.balance_value)"></td></tr>
+            </template>
+          </tbody>
+        </table></div>
+        <p x-show="board.items_total>14" class="text-xs text-metfraa-gray-400 mt-2" x-text="'Showing the 14 biggest items by value of '+board.items_total+'.'"></p>
+      </div>
+
+      <!-- recent dprs -->
+      <div class="bg-white rounded-xl border border-metfraa-gray-200 p-5">
+        <div class="flex items-center justify-between mb-3"><div class="font-bold text-metfraa-ink">Last 7 daily reports</div><button @click="tab='daily'" class="text-sm text-metfraa-blue font-semibold">Open daily report</button></div>
+        <template x-if="!board.recent.length"><p class="text-sm text-metfraa-gray-500">Nothing logged yet.</p></template>
+        <div x-show="board.recent.length" class="overflow-x-auto"><table class="w-full text-sm">
+          <thead class="text-metfraa-gray-500"><tr class="text-left"><th class="py-1 font-semibold">Date</th><th class="py-1 font-semibold text-right">Labour</th><th class="py-1 font-semibold text-right">OT</th><th class="py-1 font-semibold">Weather</th><th class="py-1 font-semibold">Work done</th></tr></thead>
+          <tbody>
+            <template x-for="(r,i) in board.recent" :key="i">
+              <tr class="border-t border-metfraa-gray-100"><td class="py-1.5"><button @click="dailySite=boardSite; dprDate=r.date; tab='daily'" class="text-metfraa-blue font-semibold" x-text="r.date"></button></td>
+                <td class="py-1.5 text-right" x-text="r.labour"></td><td class="py-1.5 text-right" x-text="r.ot||'—'"></td><td class="py-1.5" x-text="r.weather||'—'"></td><td class="py-1.5 text-xs text-metfraa-gray-600" x-text="r.work||'—'"></td></tr>
+            </template>
+          </tbody>
+        </table></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============ LABOUR REGISTER (civil) ============ -->
+  <div x-show="tab === 'labreg'">
+    <div class="flex flex-wrap items-center gap-3 mb-5">
+      <select x-model.number="labregSite" @change="loadLabReg()" class="rounded-lg border-metfraa-gray-300 text-sm font-semibold">
+        <option value="0">— Select a site —</option>
+        <template x-for="s in sites" :key="s.id"><option :value="s.id" x-text="s.name + (s.status==='closed'?' (closed)':'')"></option></template>
+      </select>
+      <input type="date" x-model="labFrom" @change="loadLabReg()" class="rounded-lg border-metfraa-gray-300 text-sm">
+      <span class="text-sm text-metfraa-gray-500">to</span>
+      <input type="date" x-model="labTo" @change="loadLabReg()" class="rounded-lg border-metfraa-gray-300 text-sm">
+    </div>
+    <template x-if="!labregSite || !labreg"><p class="text-sm text-metfraa-gray-500">Select a site to see its labour register (built from the daily reports).</p></template>
+    <div x-show="labreg" class="space-y-5">
+      <div class="grid grid-cols-3 gap-3">
+        <div class="bg-white rounded-xl border border-metfraa-gray-200 p-4"><div class="text-xs text-metfraa-gray-500">Total mandays</div><div class="text-2xl font-bold text-metfraa-ink" x-text="labreg.total"></div><div class="text-xs text-metfraa-gray-400" x-text="labreg.days+' days reported'"></div></div>
+        <div class="bg-white rounded-xl border border-metfraa-gray-200 p-4"><div class="text-xs text-metfraa-gray-500">Overtime hours</div><div class="text-2xl font-bold text-metfraa-ink" x-text="labreg.ot"></div><div class="text-xs text-metfraa-gray-400">in the period</div></div>
+        <div class="bg-white rounded-xl border border-metfraa-gray-200 p-4"><div class="text-xs text-metfraa-gray-500">Average per day</div><div class="text-2xl font-bold text-metfraa-ink" x-text="labreg.days?Math.round(labreg.total/labreg.days):'—'"></div><div class="text-xs text-metfraa-gray-400">head count</div></div>
+      </div>
+      <!-- mandays by trade -->
+      <div class="bg-white rounded-xl border border-metfraa-gray-200 p-5">
+        <div class="font-bold text-metfraa-ink mb-3">Mandays by trade</div>
+        <template x-if="!labregTrades().length"><p class="text-sm text-metfraa-gray-500">No labour recorded in this period.</p></template>
+        <template x-for="t in labregTrades()" :key="t">
+          <div class="flex items-center gap-3 mb-2"><span class="text-sm w-32 truncate" x-text="t"></span>
+            <span class="flex-1 h-2 rounded-full bg-metfraa-gray-100 overflow-hidden"><span class="block h-full bg-metfraa-blue" :style="'width:'+(labreg.total?(labreg.by_trade[t]/labreg.total*100):0)+'%'"></span></span>
+            <span class="text-sm font-semibold w-12 text-right" x-text="labreg.by_trade[t]"></span></div>
+        </template>
+      </div>
+      <!-- wage/hire register -->
+      <div x-show="labreg.rates_set" class="bg-white rounded-xl border border-metfraa-gray-200 p-5">
+        <div class="font-bold text-metfraa-ink mb-3">Wage &amp; hire register</div>
+        <div class="overflow-x-auto"><table class="w-full text-sm">
+          <thead class="text-metfraa-gray-500"><tr class="text-left"><th class="py-1 font-semibold">Trade</th><th class="py-1 font-semibold text-right">Mandays</th><th class="py-1 font-semibold text-right">Rate paid</th><th class="py-1 font-semibold text-right">Payable</th><th class="py-1 font-semibold text-right">Bill rate</th><th class="py-1 font-semibold text-right">Billable</th></tr></thead>
+          <tbody>
+            <template x-for="(r,i) in labreg.register" :key="i">
+              <tr class="border-t border-metfraa-gray-100"><td class="py-1" x-text="r.trade"></td><td class="py-1 text-right" x-text="r.mandays"></td><td class="py-1 text-right" x-text="r.pay_rate?fmt(r.pay_rate):'—'"></td><td class="py-1 text-right font-semibold" x-text="fmt(r.payable)"></td><td class="py-1 text-right" x-text="r.bill_rate?fmt(r.bill_rate):'—'"></td><td class="py-1 text-right" x-text="fmt(r.billable)"></td></tr>
+            </template>
+          </tbody>
+          <tfoot class="font-bold text-metfraa-ink"><tr class="border-t border-metfraa-gray-200"><td class="py-1.5">Labour total</td><td class="py-1.5 text-right" x-text="labreg.total"></td><td></td><td class="py-1.5 text-right" x-text="fmt(labreg.pay_total)"></td><td></td><td class="py-1.5 text-right" x-text="fmt(labreg.bill_total)"></td></tr></tfoot>
+        </table></div>
+        <div class="grid grid-cols-2 md:grid-cols-5 gap-3 mt-4">
+          <div class="rounded-lg bg-metfraa-gray-50 p-3"><div class="text-xs text-metfraa-gray-500">Labour payable</div><div class="font-bold text-metfraa-ink" x-text="fmtShort(labreg.labour_pay)"></div></div>
+          <div class="rounded-lg bg-metfraa-gray-50 p-3"><div class="text-xs text-metfraa-gray-500">Machinery cost</div><div class="font-bold text-metfraa-ink" x-text="fmtShort(labreg.machine_cost)"></div></div>
+          <div class="rounded-lg bg-metfraa-gray-50 p-3"><div class="text-xs text-metfraa-gray-500">Total site cost</div><div class="font-bold text-metfraa-ink" x-text="fmtShort(labreg.total_cost)"></div></div>
+          <div class="rounded-lg bg-metfraa-gray-50 p-3"><div class="text-xs text-metfraa-gray-500">Value of work</div><div class="font-bold text-metfraa-ink" x-text="fmtShort(labreg.work_value)"></div></div>
+          <div class="rounded-lg bg-metfraa-gray-50 p-3"><div class="text-xs text-metfraa-gray-500">Margin</div><div class="font-bold" :class="labreg.margin>=0?'text-green-700':'text-red-600'" x-text="fmtShort(labreg.margin)"></div></div>
+        </div>
+      </div>
+      <!-- day-wise muster -->
+      <div class="bg-white rounded-xl border border-metfraa-gray-200 p-5">
+        <div class="font-bold text-metfraa-ink mb-3">Day-wise muster</div>
+        <template x-if="!labreg.per_day.length"><p class="text-sm text-metfraa-gray-500">Nothing in this period.</p></template>
+        <div x-show="labreg.per_day.length" class="overflow-x-auto"><table class="w-full text-sm">
+          <thead class="text-metfraa-gray-500"><tr class="text-left"><th class="py-1 font-semibold">Date</th><template x-for="t in labregTrades()" :key="t"><th class="py-1 font-semibold text-right" x-text="t.slice(0,9)"></th></template><th class="py-1 font-semibold text-right">Total</th><th class="py-1 font-semibold text-right">OT</th></tr></thead>
+          <tbody>
+            <template x-for="(d,i) in labreg.per_day" :key="i">
+              <tr class="border-t border-metfraa-gray-100"><td class="py-1" x-text="d.date"></td><template x-for="t in labregTrades()" :key="t"><td class="py-1 text-right" x-text="d.labour[t]||''"></td></template><td class="py-1 text-right font-semibold" x-text="d.total"></td><td class="py-1 text-right" x-text="d.ot||''"></td></tr>
+            </template>
+          </tbody>
+        </table></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============ ALL SITES (pay) ============ -->
+  <div x-show="tab === 'allsites'">
+    <div class="flex flex-wrap items-center gap-3 mb-5">
+      <input type="date" x-model="allDate" @change="loadAllSites()" class="rounded-lg border-metfraa-gray-300 text-sm">
+      <span x-show="allsites" class="text-xs text-metfraa-gray-500" x-text="allsites?('Week to date '+allsites.week_start+' → '+allsites.week_end):''"></span>
+    </div>
+    <template x-if="!allsites"><p class="text-sm text-metfraa-gray-500">Loading…</p></template>
+    <div x-show="allsites" class="bg-white rounded-xl border border-metfraa-gray-200 overflow-x-auto">
+      <table class="w-full text-sm">
+        <thead class="bg-metfraa-gray-50 text-metfraa-gray-500"><tr class="text-left">
+          <th class="px-3 py-2 font-semibold">Site</th><th class="px-3 py-2 font-semibold text-right">On roll</th><th class="px-3 py-2 font-semibold text-right">Present</th><th class="px-3 py-2 font-semibold text-right">Absent</th><th class="px-3 py-2 font-semibold text-right">OT</th><th class="px-3 py-2 font-semibold text-right">Day wage cost</th><th class="px-3 py-2 font-semibold text-right">Week to date (net)</th></tr></thead>
+        <tbody>
+          <template x-for="r in (allsites?allsites.rows:[])" :key="r.id">
+            <tr class="border-t border-metfraa-gray-100">
+              <td class="px-3 py-2"><button @click="goToSitePay(r.id)" class="font-semibold text-metfraa-blue" x-text="r.name"></button></td>
+              <td class="px-3 py-2 text-right" x-text="r.roll"></td>
+              <td class="px-3 py-2 text-right font-semibold" x-text="r.marked?r.present:'—'"></td>
+              <td class="px-3 py-2 text-right" x-text="r.marked?r.absent:''"></td>
+              <td class="px-3 py-2 text-right" x-text="r.ot||''"></td>
+              <td class="px-3 py-2 text-right" x-text="fmt(r.cost)"></td>
+              <td class="px-3 py-2 text-right"><div x-text="fmt(r.week_net)"></div><div class="text-xs text-metfraa-gray-400" x-text="r.week_workers+' workers · '+r.week_mandays+' mandays'"></div></td>
+            </tr>
+          </template>
+        </tbody>
+        <tfoot x-show="allsites" class="bg-metfraa-gray-50 font-bold text-metfraa-ink">
+          <tr class="border-t border-metfraa-gray-200"><td class="px-3 py-2">All sites</td><td class="px-3 py-2 text-right" x-text="allsites&&allsites.totals.roll"></td><td class="px-3 py-2 text-right" x-text="allsites&&allsites.totals.present"></td><td class="px-3 py-2 text-right" x-text="allsites&&allsites.totals.absent"></td><td class="px-3 py-2 text-right" x-text="allsites&&allsites.totals.ot"></td><td class="px-3 py-2 text-right" x-text="allsites&&fmt(allsites.totals.cost)"></td><td class="px-3 py-2 text-right" x-text="allsites&&fmt(allsites.totals.net)"></td></tr>
+        </tfoot>
+      </table>
+    </div>
+  </div>
+
   <!-- ============ DAILY REPORT ============ -->
   <div x-show="tab === 'daily'">
     <div class="flex flex-wrap items-center gap-3 mb-5">
@@ -1110,11 +1274,11 @@
 function siteWorks(){
   return {
     mode:'mgmt',
-    mgmtTabs:[{id:'mob',label:'Mobilisation'},{id:'daily',label:'Daily report'},{id:'meas',label:'Measurements'},{id:'jmr',label:'JMR'},{id:'bills',label:'RA Bills'},{id:'boq',label:'BOQ & Rates'},{id:'sites',label:'Sites'},{id:'setup',label:'Setup'}],
-    wageTabs:[{id:'att',label:'Attendance'},{id:'pay',label:'Weekly Pay'},{id:'labour',label:'Labour master'},{id:'adv',label:'Advances'},{id:'setup',label:'Setup'}],
+    mgmtTabs:[{id:'board',label:'Site board'},{id:'mob',label:'Mobilisation'},{id:'daily',label:'Daily report'},{id:'labreg',label:'Labour register'},{id:'meas',label:'Measurements'},{id:'jmr',label:'JMR'},{id:'bills',label:'RA Bills'},{id:'boq',label:'BOQ & Rates'},{id:'sites',label:'Sites'},{id:'setup',label:'Setup'}],
+    wageTabs:[{id:'att',label:'Attendance'},{id:'pay',label:'Weekly Pay'},{id:'labour',label:'Labour master'},{id:'adv',label:'Advances'},{id:'allsites',label:'All sites'},{id:'setup',label:'Setup'}],
     get tabs(){ return this.mode==='wages' ? this.wageTabs : this.mgmtTabs; },
-    setMode(m){ this.mode=m; this.tab = (m==='wages' ? 'att' : 'sites'); },
-    tab:'sites', sites:[], canEdit:false, showClosed:false,
+    setMode(m){ this.mode=m; this.tab = (m==='wages' ? 'att' : 'board'); },
+    tab:'board', sites:[], canEdit:false, showClosed:false,
     drawer:false, form:{},
     boqSite:0, boq:[], boqSaving:false, poBusy:false, poModal:false, poCandidates:[],
     measSite:0, meas:[], boqOpts:[], measSaving:false,
@@ -1132,6 +1296,11 @@ function siteWorks(){
     ratesDrawer:false, ratesSite:0, ratesOwn:false, ratesData:{trades:{},machines:{},ot_rate:0,ot_bill:0}, ratesTradeList:[], ratesMachineList:[],
     // ----- mobilisation -----
     mobSite:0, chk:[], chkCats:[], chkStates:[['pending','To do'],['doing','In progress'],['done','Done'],['na','Not applicable']], chkOpen:0, chkCrit:0, chkDone:0, chkTotal:0, chkDrawer:false, chkForm:{},
+    // ----- site board / labour register / all sites -----
+    boardSite:0, board:null,
+    labregSite:0, labFrom:'', labTo:'', labreg:null,
+    allDate:'', allsites:null,
+    fmtShort(n){ n=Number(n)||0; const a=Math.abs(n); if(a>=1e7) return '₹'+(n/1e7).toFixed(2)+' Cr'; if(a>=1e5) return '₹'+(n/1e5).toFixed(2)+' L'; if(a>=1e3) return '₹'+(n/1e3).toFixed(1)+'k'; return this.fmt(n); },
     // ----- daily report (DPR) -----
     dailySite:0, dprDate:'', dpr:{labour:{},machines:[],activities:[],materials:[],ot_total:0,night:0,hours:'8',weather:'',visitors:'',remarks:'',hindrance:'',safety:''}, machinesMap:{}, dprMeta:{trades:[],machines:[],boq:[],rates:{trades:{},machines:{},ot_rate:0,ot_bill:0},rates_set:false,weather_opts:[],saved:false,locked:false},
     boqRate(id){ const b=this.dprMeta.boq.find(x=>x.id===id); return b?Number(b.rate)||0:0; },
@@ -1167,9 +1336,13 @@ function siteWorks(){
       await this.loadSites();
       this.$watch('tab', v=>this.onTab(v));
       this.$watch('paySite', ()=>this.onPaySite());
+      this.onTab(this.tab);
     },
     onTab(v){
       if(v==='setup'){ this.loadConfig(); return; }
+      if(v==='board'){ if(!this.boardSite){ const s=this.sites.find(x=>x.status!=='closed')||this.sites[0]; if(s) this.boardSite=s.id; } this.loadBoard(); return; }
+      if(v==='labreg'){ if(!this.labregSite){ const s=this.sites.find(x=>x.status!=='closed')||this.sites[0]; if(s) this.labregSite=s.id; } this.loadLabReg(); return; }
+      if(v==='allsites'){ if(!this.allDate) this.allDate=this.today(); this.loadAllSites(); return; }
       if(v==='mob'){ if(!this.mobSite){ const s=this.sites.find(x=>x.status!=='closed')||this.sites[0]; if(s) this.mobSite=s.id; } this.loadChk(); return; }
       if(v==='daily'){ if(!this.dailySite){ const s=this.sites.find(x=>x.status!=='closed')||this.sites[0]; if(s) this.dailySite=s.id; } if(!this.dprDate) this.dprDate=this.today(); this.loadDpr(); return; }
       if(['labour','att','pay','adv'].includes(v)){
@@ -1327,6 +1500,24 @@ function siteWorks(){
       if(!r.ok){ const d=await r.json().catch(()=>({})); this.say(d.detail||'Failed','error'); return; }
       this.ratesDrawer=false; this.say('Rates saved');
     },
+    // ----- site board / labour register / all sites -----
+    async loadBoard(){
+      if(!this.boardSite){ this.board=null; return; }
+      const r = await fetch('/projects/api/sites/'+this.boardSite+'/board');
+      if(r.ok) this.board = await r.json();
+    },
+    async loadLabReg(){
+      if(!this.labregSite){ this.labreg=null; return; }
+      let q='?'; if(this.labFrom) q+='start='+this.labFrom+'&'; if(this.labTo) q+='end='+this.labTo;
+      const r = await fetch('/projects/api/sites/'+this.labregSite+'/labour-register'+q);
+      if(r.ok){ this.labreg = await r.json(); this.labFrom=this.labreg.start; this.labTo=this.labreg.end; this.canEdit=this.labreg.can_edit; }
+    },
+    labregTrades(){ if(!this.labreg) return []; return Object.keys(this.labreg.by_trade).sort((a,b)=>this.labreg.by_trade[b]-this.labreg.by_trade[a]); },
+    async loadAllSites(){
+      const r = await fetch('/projects/api/all-sites?date='+encodeURIComponent(this.allDate||this.today()));
+      if(r.ok) this.allsites = await r.json();
+    },
+    goToSitePay(id){ this.setMode('wages'); this.paySite=id; this.tab='pay'; },
     // ----- daily report -----
     async loadDpr(){
       if(!this.dailySite){ return; }

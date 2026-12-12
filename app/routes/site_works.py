@@ -1689,3 +1689,212 @@ def api_dpr_delete(sid: int, date: str | None = None,
         db.delete(rec)
         db.commit()
     return {"ok": True}
+
+
+# ==================================================================== #
+#  SITE BOARD (dashboard) · LABOUR REGISTER · ALL SITES                 #
+# ==================================================================== #
+
+def _month_start(d):
+    return d.replace(day=1)
+
+
+def _dpr_labour_totals(db, sid, d_from, d_to):
+    """Mandays by trade + totals from DPRs in [from, to]."""
+    rows = db.query(PWDpr).filter(PWDpr.site_id == sid, PWDpr.ddate >= d_from,
+                                  PWDpr.ddate <= d_to).all()
+    by_trade, total, ot, days = {}, 0.0, 0.0, 0
+    per_day = []
+    for r in rows:
+        days += 1
+        lab = _jload(r.labour_json, {})
+        day_tot = 0
+        for k, v in lab.items():
+            n = _num(v, 0)
+            if n:
+                by_trade[k] = by_trade.get(k, 0) + n
+                total += n
+                day_tot += n
+        ot += float(r.ot_total or 0)
+        per_day.append({"date": r.ddate.isoformat(), "labour": lab, "total": day_tot,
+                        "ot": r.ot_total or 0, "remarks": r.remarks or ""})
+    per_day.sort(key=lambda x: x["date"])
+    return {"by_trade": by_trade, "total": _r3(total), "ot": _r3(ot),
+            "days": days, "per_day": per_day}
+
+
+@router.get("/api/sites/{sid}/board")
+def api_board(sid: int, user: Employee = Depends(get_current_user),
+              db: Session = Depends(get_db)):
+    _guard(db, user); _ensure()
+    s = _site_or_404(db, sid)
+    today = _date.today()
+    boq = db.query(PWBoqItem).filter(PWBoqItem.site_id == sid).all()
+    rate = {b.id: (b.rate or 0) for b in boq}
+    contract_value = sum((b.qty or 0) * (b.rate or 0) for b in boq)
+    signed = _signed_measured_by_item(db, sid)
+    billed = _billed_by_item(db, sid)
+    done_value = sum(q * rate.get(i, 0) for i, q in signed.items())
+    # billed gross = sum of approved bill line amounts
+    billed_value = 0.0
+    received_value = 0.0
+    bills = db.query(PWBill).filter(PWBill.site_id == sid).all()
+    n_bills = 0
+    for b in bills:
+        if b.status == "approved":
+            n_bills += 1
+            lines = db.query(PWBillLine).filter(PWBillLine.bill_id == b.id).all()
+            billed_value += sum((l.amount or 0) for l in lines)
+        received_value += (b.received or 0)
+    # measured, not billed
+    unbilled_value = 0.0
+    for i, q in signed.items():
+        bal = q - billed.get(i, 0)
+        if bal > 0:
+            unbilled_value += bal * rate.get(i, 0)
+    # labour
+    dtoday = db.query(PWDpr).filter(PWDpr.site_id == sid, PWDpr.ddate == today).first()
+    labour_today = None
+    if dtoday:
+        labour_today = sum(_num(v, 0) for v in _jload(dtoday.labour_json, {}).values())
+    lt = _dpr_labour_totals(db, sid, _month_start(today), today)
+    # mobilisation
+    chk = db.query(PWChk).filter(PWChk.site_id == sid).all()
+    mob_open = sum(1 for c in chk if c.status not in ("done", "na"))
+    mob_crit = sum(1 for c in chk if c.status not in ("done", "na") and c.critical)
+    # pending JMR (draft)
+    pend_jmr = db.query(PWJmr).filter(PWJmr.site_id == sid, PWJmr.status == "draft").count()
+    # item-wise progress (top 14 by value)
+    items = []
+    for b in boq:
+        d = signed.get(b.id, 0)
+        val = (b.qty or 0) * (b.rate or 0)
+        items.append({"code": b.code or "", "desc": b.description or "", "unit": b.unit or "",
+                      "qty": b.qty or 0, "done": d,
+                      "pct": (d / b.qty * 100) if b.qty else 0,
+                      "balance_value": ((b.qty or 0) - d) * (b.rate or 0), "val": val})
+    items.sort(key=lambda x: x["val"], reverse=True)
+    # recent dprs
+    recent = []
+    for r in db.query(PWDpr).filter(PWDpr.site_id == sid).order_by(PWDpr.ddate.desc()).limit(7).all():
+        acts = _jload(r.activities_json, [])
+        lab = _jload(r.labour_json, {})
+        recent.append({"date": r.ddate.isoformat(),
+                       "labour": sum(_num(v, 0) for v in lab.values()),
+                       "ot": r.ot_total or 0, "weather": r.weather or "",
+                       "work": "; ".join((a.get("desc") or "work") + " " + str(a.get("qty") or "")
+                                         for a in acts) or (r.remarks or "")})
+    pct = (done_value / contract_value * 100) if contract_value else 0
+    days_elapsed = (today - s.start_date).days if s.start_date else None
+    return {
+        "contract_value": _r2(contract_value), "done_value": _r2(done_value),
+        "pct": round(pct, 1), "billed_value": _r2(billed_value), "n_bills": n_bills,
+        "received_value": _r2(received_value), "outstanding": _r2(billed_value - received_value),
+        "unbilled_value": _r2(unbilled_value),
+        "unbilled_count": sum(1 for i, q in signed.items() if q - billed.get(i, 0) > 0),
+        "labour_today": labour_today, "mandays_month": lt["total"], "days_month": lt["days"],
+        "wo_no": s.wo_no or "", "days_elapsed": days_elapsed,
+        "end_date": s.end_date.isoformat() if s.end_date else "",
+        "has_dpr_today": bool(dtoday), "mob_open": mob_open, "mob_critical": mob_crit,
+        "pending_jmr": pend_jmr, "today": today.isoformat(),
+        "items": items[:14], "items_total": len(items), "recent": recent,
+    }
+
+
+@router.get("/api/sites/{sid}/labour-register")
+def api_labour_register(sid: int, start: str | None = None, end: str | None = None,
+                        user: Employee = Depends(get_current_user),
+                        db: Session = Depends(get_db)):
+    _guard(db, user); _ensure()
+    s = _site_or_404(db, sid)
+    today = _date.today()
+    d_from = _pdate_opt(start) or _month_start(today)
+    d_to = _pdate_opt(end) or today
+    lt = _dpr_labour_totals(db, sid, d_from, d_to)
+    rates = _site_rates(db, s)
+    rates_set = _rates_set(rates)
+    # wage/hire register
+    reg = []
+    pay_total = bill_total = 0.0
+    if rates_set:
+        for t, md in sorted(lt["by_trade"].items(), key=lambda kv: -kv[1]):
+            pr = _num((rates["trades"].get(t) or {}).get("pay"), 0)
+            br = _num((rates["trades"].get(t) or {}).get("bill"), 0)
+            pay_total += md * pr
+            bill_total += md * br
+            reg.append({"trade": t, "mandays": md, "pay_rate": pr, "payable": _r2(md * pr),
+                        "bill_rate": br, "billable": _r2(md * br)})
+    # period cost/value totals (sum of day figures)
+    labour_pay = machine_cost = daywork_val = measured_val = 0.0
+    boq_rate = {b.id: (b.rate or 0) for b in db.query(PWBoqItem).filter(PWBoqItem.site_id == sid).all()}
+    for r in db.query(PWDpr).filter(PWDpr.site_id == sid, PWDpr.ddate >= d_from,
+                                    PWDpr.ddate <= d_to).all():
+        lab = _jload(r.labour_json, {})
+        for t, v in lab.items():
+            n = _num(v, 0)
+            labour_pay += n * _num((rates["trades"].get(t) or {}).get("pay"), 0)
+            daywork_val += n * _num((rates["trades"].get(t) or {}).get("bill"), 0)
+        labour_pay += float(r.ot_total or 0) * _num(rates.get("ot_rate"), 0)
+        daywork_val += float(r.ot_total or 0) * _num(rates.get("ot_bill"), 0)
+        for m in _jload(r.machines_json, []):
+            h = _num(m.get("hours"), 0)
+            machine_cost += h * _num((rates["machines"].get(m.get("name")) or {}).get("cost"), 0)
+            daywork_val += h * _num((rates["machines"].get(m.get("name")) or {}).get("bill"), 0)
+        for a in _jload(r.activities_json, []):
+            if a.get("boq_item_id"):
+                measured_val += _num(a.get("qty"), 0) * boq_rate.get(a["boq_item_id"], 0)
+    work_value = max(daywork_val, measured_val)
+    return {
+        "start": d_from.isoformat(), "end": d_to.isoformat(),
+        "by_trade": lt["by_trade"], "total": lt["total"], "ot": lt["ot"], "days": lt["days"],
+        "per_day": lt["per_day"], "trades": _cfg_trades(db),
+        "rates_set": rates_set, "register": reg,
+        "pay_total": _r2(pay_total), "bill_total": _r2(bill_total),
+        "labour_pay": _r2(labour_pay), "machine_cost": _r2(machine_cost),
+        "total_cost": _r2(labour_pay + machine_cost),
+        "daywork_val": _r2(daywork_val), "measured_val": _r2(measured_val),
+        "work_value": _r2(work_value), "margin": _r2(work_value - labour_pay - machine_cost),
+        "ot_rate": _num(rates.get("ot_rate"), 0), "ot_bill": _num(rates.get("ot_bill"), 0),
+        "can_edit": _can_edit(db, user),
+    }
+
+
+@router.get("/api/all-sites")
+def api_all_sites(date: str | None = None, user: Employee = Depends(get_current_user),
+                  db: Session = Depends(get_db)):
+    _guard(db, user); _ensure()
+    d = _parse_date(date)
+    sites = db.query(PWSite).filter(PWSite.status != "closed").order_by(PWSite.name).all()
+    rows = []
+    T = {"roll": 0, "present": 0.0, "absent": 0, "ot": 0.0, "cost": 0.0, "net": 0.0}
+    for s in sites:
+        workers = {w.id: w for w in db.query(PWWorker).filter(
+            PWWorker.site_id == s.id, PWWorker.active == True).all()}  # noqa: E712
+        roll = len(workers)
+        atts = db.query(PWAttendance).filter(PWAttendance.site_id == s.id,
+                                             PWAttendance.mdate == d).all()
+        present = absent = 0.0
+        ot = cost = 0.0
+        for a in atts:
+            f = _day_factor(a.status)
+            present += f
+            if a.status == "A":
+                absent += 1
+            ot += float(a.ot_hours or 0)
+            w = workers.get(a.worker_id)
+            if w:
+                cost += f * float(w.wage or 0) + float(a.ot_hours or 0) * _w_ot(w)
+        ws = _week_start(d, _site_dow(s))
+        run = _compute_run(db, s.id, ws, s.pf_pct, s.esi_pct)
+        tot = run["totals"]
+        rows.append({"id": s.id, "name": s.name, "roll": roll, "marked": bool(atts),
+                     "present": _r3(present), "absent": int(absent), "ot": _r3(ot),
+                     "cost": _r2(cost), "week_net": tot["net"], "week_workers": tot["workers"],
+                     "week_mandays": tot["mandays"]})
+        T["roll"] += roll; T["present"] += present; T["absent"] += absent
+        T["ot"] += ot; T["cost"] += cost; T["net"] += tot["net"]
+    for k in ("present", "ot", "cost", "net"):
+        T[k] = _r2(T[k]) if k != "present" else _r3(T[k])
+    we = _week_end(_week_start(d, 5))
+    return {"date": d.isoformat(), "rows": rows, "totals": T,
+            "week_start": _week_start(d, 5).isoformat(), "week_end": we.isoformat()}
