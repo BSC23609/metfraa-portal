@@ -1788,3 +1788,37 @@ class PWBoqItem(Base):
     rate = Column(Float, default=0)
     sort_order = Column(Integer, default=0)
     created_at = Column(DateTime, default=datetime.utcnow)
+
+
+class PWJmr(Base):
+    __tablename__ = "pw_jmr"
+    id = Column(Integer, primary_key=True)
+    site_id = Column(Integer, ForeignKey("pw_sites.id"), index=True, nullable=False)
+    ref = Column(String(40))
+    title = Column(String(200))
+    jdate = Column(Date)
+    status = Column(String(20), default="draft", nullable=False)  # draft / signed
+    measured_by = Column(String(120))
+    checked_by = Column(String(120))
+    remarks = Column(Text)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    signed_at = Column(DateTime)
+
+
+class PWMeasurement(Base):
+    __tablename__ = "pw_measurements"
+    id = Column(Integer, primary_key=True)
+    site_id = Column(Integer, ForeignKey("pw_sites.id"), index=True, nullable=False)
+    boq_item_id = Column(Integer, ForeignKey("pw_boq_items.id"), index=True)  # nullable
+    jmr_id = Column(Integer, ForeignKey("pw_jmr.id"), index=True)  # null = not yet in a JMR
+    mdate = Column(Date)
+    description = Column(Text)
+    nos = Column(Float, default=1)      # No.
+    length = Column(Float)              # L
+    breadth = Column(Float)             # B
+    depth = Column(Float)              # D
+    unit = Column(String(30))
+    qty = Column(Float, default=0)      # computed No x L x B x D (blank dim = 1)
+    remarks = Column(String(300))
+    sort_order = Column(Integer, default=0)
+    created_at = Column(DateTime, default=datetime.utcnow)
