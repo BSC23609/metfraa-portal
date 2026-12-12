@@ -568,6 +568,24 @@ def ensure_schema(force: bool = False) -> bool:
     except Exception as e:
         log.warning("[schema] meta check failed, will attempt apply: %s", e)
 
+    # One-time data fixes, guarded by a marker so they run exactly once each,
+    # independent of the schema fingerprint (and never undo a later user change).
+    try:
+        with engine.begin() as conn:
+            done = conn.execute(
+                text("SELECT v FROM app_schema_meta WHERE k='peb_hidden_v1'")).scalar()
+            if not done:
+                try:
+                    conn.execute(text("UPDATE pw_config SET show_peb = FALSE"))
+                except Exception:
+                    pass  # pw_config may not exist yet on a fresh DB
+                conn.execute(text(
+                    "INSERT INTO app_schema_meta (k, v) VALUES ('peb_hidden_v1','1') "
+                    "ON CONFLICT (k) DO UPDATE SET v='1'"))
+                log.info("[schema] one-time: PM-PEB tile hidden by default")
+    except Exception as e:
+        log.warning("[schema] one-time fixes failed: %s", e)
+
     if not force and current == sig:
         return False  # already current — fast path, nothing to do
 
