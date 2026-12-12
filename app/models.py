@@ -1749,3 +1749,42 @@ class PartyMasterDoc(Base):
     size_bytes = Column(Integer, default=0)
     content = Column(LargeBinary, nullable=False)
     uploaded_at = Column(DateTime, default=datetime.utcnow)
+
+
+# ============================================================
+# Project Billing / Site Works (new Project Operations) — Slice 1
+# Self-contained module: its own sites + BOQ, separate from the legacy
+# Proj* attendance tables (which are retired but kept for history).
+# ============================================================
+
+class PWSite(Base):
+    __tablename__ = "pw_sites"
+    id = Column(Integer, primary_key=True)
+    name = Column(String(200), nullable=False)
+    client = Column(String(200))
+    wo_no = Column(String(120))          # work order / PO reference
+    location = Column(String(200))
+    status = Column(String(20), default="open", nullable=False)  # open / closed
+    # Per-site billing rates — feed the RA bill deductions (Slice 3).
+    retention_pct = Column(Float, default=5)
+    cess_pct = Column(Float, default=1)
+    tds_pct = Column(Float, default=2)
+    gst_pct = Column(Float, default=18)
+    po_filename = Column(String(255))
+    po_content = Column(LargeBinary)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+
+class PWBoqItem(Base):
+    __tablename__ = "pw_boq_items"
+    id = Column(Integer, primary_key=True)
+    site_id = Column(Integer, ForeignKey("pw_sites.id"), index=True, nullable=False)
+    sn = Column(Integer)
+    code = Column(String(60))
+    description = Column(Text, nullable=False)
+    unit = Column(String(30))
+    qty = Column(Float, default=0)
+    rate = Column(Float, default=0)
+    sort_order = Column(Integer, default=0)
+    created_at = Column(DateTime, default=datetime.utcnow)

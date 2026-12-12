@@ -28,6 +28,7 @@ from .routes import cron as cron_routes
 from .routes import gatepass as gatepass_routes
 from .routes import plant as plant_routes
 from .routes import project_ops as project_ops_routes
+from .routes import site_works as site_works_routes
 from .routes import maint as maint_routes
 from .routes import spares as spares_routes
 from .routes import indent as indent_routes
@@ -181,6 +182,7 @@ app.include_router(cron_routes.router)
 app.include_router(gatepass_routes.router)
 app.include_router(plant_routes.router)
 app.include_router(project_ops_routes.router)
+app.include_router(site_works_routes.router)
 app.include_router(maint_routes.router)
 app.include_router(spares_routes.router)
 app.include_router(indent_routes.router)

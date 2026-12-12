@@ -1,0 +1,188 @@
+{% extends "base.html" %}
+{% block title %}Project Operations — Metfraa{% endblock %}
+
+{% block content %}
+<div class="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-8" x-data="siteWorks()" x-init="init()" x-cloak>
+
+  <div class="mb-8">
+    <div class="lbl mb-2">Metfraa Portal</div>
+    <h1 class="display display-xl text-4xl text-metfraa-ink leading-none">Project Operations</h1>
+    <div class="flex items-center gap-3 mt-3">
+      <span class="h-px w-10 bg-metfraa-blue"></span>
+      <p class="text-sm text-metfraa-gray-500">Sites, BOQ &amp; rates, measurements, JMR and RA bills.</p>
+    </div>
+  </div>
+
+  <!-- Tabs -->
+  <div class="flex gap-1 mb-6 border-b border-metfraa-gray-200 flex-wrap">
+    <template x-for="t in tabs" :key="t.id">
+      <button @click="tab = t.id"
+        :class="tab === t.id ? 'border-metfraa-blue text-metfraa-ink' : 'border-transparent text-metfraa-gray-500 hover:text-metfraa-ink'"
+        class="px-4 py-2 text-sm font-bold border-b-2" x-text="t.label"></button>
+    </template>
+  </div>
+
+  <!-- ============ SITES ============ -->
+  <div x-show="tab === 'sites'">
+    <div class="flex items-center justify-between mb-4">
+      <div class="lbl">Sites <span class="text-metfraa-gray-400 font-normal" x-text="'· ' + sites.length"></span></div>
+      <div class="flex items-center gap-3">
+        <label class="flex items-center gap-1.5 text-xs text-metfraa-gray-500"><input type="checkbox" x-model="showClosed" @change="loadSites()" class="rounded border-metfraa-gray-300"> Show closed</label>
+        <button x-show="canEdit" @click="editSite(null)" class="px-4 py-2 rounded-lg bg-metfraa-blue text-white text-xs font-bold">+ Add site</button>
+      </div>
+    </div>
+    <div class="bg-white rounded-lg ring-1 ring-metfraa-gray-200 overflow-x-auto">
+      <table class="w-full text-sm">
+        <thead><tr class="text-left lbl border-b border-metfraa-gray-100">
+          <th class="py-2 px-3">Site</th><th class="py-2 px-3">Client</th><th class="py-2 px-3">WO / PO</th>
+          <th class="py-2 px-3">Location</th><th class="py-2 px-3 text-center">Rates (R/C/T/G %)</th>
+          <th class="py-2 px-3">Status</th><th class="px-3"></th></tr></thead>
+        <tbody class="divide-y divide-metfraa-gray-100">
+          <template x-for="s in sites" :key="s.id">
+            <tr :class="s.status==='closed' && 'opacity-50'">
+              <td class="py-2 px-3 font-semibold" x-text="s.name"></td>
+              <td class="py-2 px-3 text-metfraa-gray-600" x-text="s.client || '—'"></td>
+              <td class="py-2 px-3 text-metfraa-gray-600" x-text="s.wo_no || '—'"></td>
+              <td class="py-2 px-3 text-metfraa-gray-600" x-text="s.location || '—'"></td>
+              <td class="py-2 px-3 text-center mono text-xs" x-text="s.retention_pct+' / '+s.cess_pct+' / '+s.tds_pct+' / '+s.gst_pct"></td>
+              <td class="py-2 px-3"><span class="text-xs font-semibold" :class="s.status==='closed'?'text-metfraa-gray-400':'text-green-700'" x-text="s.status==='closed'?'Closed':'Open'"></span></td>
+              <td class="py-2 px-3 text-right whitespace-nowrap" x-show="canEdit">
+                <button @click="editSite(s)" class="px-2 py-1 text-xs font-bold text-metfraa-blue">Edit</button>
+                <button @click="delSite(s)" class="px-2 py-1 text-xs font-bold text-red-600">Remove</button>
+              </td>
+            </tr>
+          </template>
+          <tr x-show="!sites.length"><td colspan="7" class="py-6 text-center text-metfraa-gray-400">No sites yet. Add one to begin.</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="text-xs text-metfraa-gray-500 mt-3">Retention / Cess / TDS / GST are set per site and feed the RA bill deductions.</p>
+  </div>
+
+  <!-- ============ BOQ & RATES ============ -->
+  <div x-show="tab === 'boq'">
+    <div class="flex items-center justify-between mb-4 gap-3 flex-wrap">
+      <div class="flex items-center gap-2">
+        <label class="lbl">Site</label>
+        <select x-model.number="boqSite" @change="loadBoq()" class="rounded-lg border-metfraa-gray-300 text-sm min-w-[220px]">
+          <option :value="0">Select a site…</option>
+          <template x-for="s in sites" :key="s.id"><option :value="s.id" x-text="s.name"></option></template>
+        </select>
+      </div>
+      <div class="flex items-center gap-2" x-show="boqSite">
+        <button x-show="canEdit" @click="boq.push({code:'',description:'',unit:'',qty:0,rate:0})" class="px-3 py-2 rounded-lg ring-1 ring-metfraa-gray-200 text-xs font-bold text-metfraa-blue">+ Add item</button>
+        <button x-show="canEdit" @click="saveBoq()" :disabled="boqSaving" class="px-4 py-2 rounded-lg bg-metfraa-blue text-white text-xs font-bold disabled:opacity-50" x-text="boqSaving?'Saving…':'Save BOQ'"></button>
+      </div>
+    </div>
+
+    <div x-show="!boqSite" class="bg-white rounded-lg ring-1 ring-metfraa-gray-200 py-10 text-center text-metfraa-gray-400">Pick a site to view or edit its BOQ.</div>
+
+    <div x-show="boqSite" class="bg-white rounded-lg ring-1 ring-metfraa-gray-200 overflow-x-auto">
+      <table class="w-full text-sm">
+        <thead><tr class="text-left lbl border-b border-metfraa-gray-100">
+          <th class="py-2 px-2 w-8">#</th><th class="py-2 px-2 w-24">Code</th>
+          <th class="py-2 px-2">Description</th><th class="py-2 px-2 w-20">Unit</th>
+          <th class="py-2 px-2 text-right w-24">Qty</th><th class="py-2 px-2 text-right w-28">Rate (₹)</th>
+          <th class="py-2 px-2 text-right w-32">Amount (₹)</th><th class="px-1 w-8"></th></tr></thead>
+        <tbody class="divide-y divide-metfraa-gray-100">
+          <template x-for="(it,idx) in boq" :key="idx">
+            <tr>
+              <td class="py-1 px-2 text-xs text-metfraa-gray-400" x-text="idx+1"></td>
+              <td class="py-1 px-1"><input x-model="it.code" :readonly="!canEdit" class="w-full text-sm border-0 bg-transparent focus:ring-0 px-1" placeholder="1.1"></td>
+              <td class="py-1 px-1"><input x-model="it.description" :readonly="!canEdit" class="w-full text-sm border-0 bg-transparent focus:ring-0 px-1" placeholder="Item of work"></td>
+              <td class="py-1 px-1"><input x-model="it.unit" :readonly="!canEdit" class="w-full text-sm border-0 bg-transparent focus:ring-0 px-1" placeholder="MT / sqm"></td>
+              <td class="py-1 px-1"><input type="number" step="any" x-model.number="it.qty" :readonly="!canEdit" class="w-full text-sm border-0 bg-transparent focus:ring-0 px-1 text-right"></td>
+              <td class="py-1 px-1"><input type="number" step="any" x-model.number="it.rate" :readonly="!canEdit" class="w-full text-sm border-0 bg-transparent focus:ring-0 px-1 text-right"></td>
+              <td class="py-1 px-2 text-right mono" x-text="fmt((it.qty||0)*(it.rate||0))"></td>
+              <td class="py-1 px-1 text-center"><button x-show="canEdit" @click="boq.splice(idx,1)" class="text-metfraa-gray-300 hover:text-red-500 text-lg leading-none">&times;</button></td>
+            </tr>
+          </template>
+          <tr x-show="!boq.length"><td colspan="8" class="py-6 text-center text-metfraa-gray-400">No BOQ items yet.</td></tr>
+        </tbody>
+        <tfoot x-show="boq.length"><tr class="border-t border-metfraa-gray-200 bg-metfraa-gray-50">
+          <td colspan="6" class="py-2 px-2 text-right font-bold">BOQ value</td>
+          <td class="py-2 px-2 text-right font-bold mono" x-text="fmt(boqTotal)"></td><td></td></tr></tfoot>
+      </table>
+    </div>
+  </div>
+
+  <!-- ============ Site add/edit drawer ============ -->
+  <div x-show="drawer" x-cloak class="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/40" @click.self="drawer=false">
+    <div class="bg-white w-full sm:max-w-lg sm:rounded-xl rounded-t-xl p-5 max-h-[92vh] overflow-auto">
+      <div class="flex items-center justify-between mb-4">
+        <div class="display text-lg font-semibold" x-text="form.id?'Edit site':'Add site'"></div>
+        <button @click="drawer=false" class="text-metfraa-gray-400 text-xl">&times;</button>
+      </div>
+      <div class="space-y-3">
+        <div><label class="lbl block mb-1">Site name *</label><input x-model="form.name" class="w-full rounded-lg border-metfraa-gray-300 text-sm"></div>
+        <div class="grid grid-cols-2 gap-3">
+          <div><label class="lbl block mb-1">Client</label><input x-model="form.client" class="w-full rounded-lg border-metfraa-gray-300 text-sm"></div>
+          <div><label class="lbl block mb-1">WO / PO no.</label><input x-model="form.wo_no" class="w-full rounded-lg border-metfraa-gray-300 text-sm"></div>
+        </div>
+        <div><label class="lbl block mb-1">Location</label><input x-model="form.location" class="w-full rounded-lg border-metfraa-gray-300 text-sm"></div>
+        <div class="border-t border-metfraa-gray-200 pt-3">
+          <div class="lbl mb-2">Billing rates (%)</div>
+          <div class="grid grid-cols-4 gap-2">
+            <div><label class="text-xs text-metfraa-gray-500 block mb-1">Retention</label><input type="number" step="0.01" x-model.number="form.retention_pct" class="w-full rounded-lg border-metfraa-gray-300 text-sm"></div>
+            <div><label class="text-xs text-metfraa-gray-500 block mb-1">Cess</label><input type="number" step="0.01" x-model.number="form.cess_pct" class="w-full rounded-lg border-metfraa-gray-300 text-sm"></div>
+            <div><label class="text-xs text-metfraa-gray-500 block mb-1">TDS</label><input type="number" step="0.01" x-model.number="form.tds_pct" class="w-full rounded-lg border-metfraa-gray-300 text-sm"></div>
+            <div><label class="text-xs text-metfraa-gray-500 block mb-1">GST</label><input type="number" step="0.01" x-model.number="form.gst_pct" class="w-full rounded-lg border-metfraa-gray-300 text-sm"></div>
+          </div>
+        </div>
+        <label class="flex items-center gap-2 text-sm text-metfraa-gray-700" x-show="form.id"><input type="checkbox" :checked="form.status==='closed'" @change="form.status=$event.target.checked?'closed':'open'" class="rounded border-metfraa-gray-300"> Closed</label>
+        <button @click="saveSite()" class="w-full py-2.5 rounded-lg bg-metfraa-blue text-white text-sm font-bold">Save</button>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<script>
+function siteWorks(){
+  return {
+    tabs:[{id:'sites',label:'Sites'},{id:'boq',label:'BOQ & Rates'}],
+    tab:'sites', sites:[], canEdit:false, showClosed:false,
+    drawer:false, form:{},
+    boqSite:0, boq:[], boqSaving:false,
+    get boqTotal(){ return this.boq.reduce((t,i)=>t+(Number(i.qty)||0)*(Number(i.rate)||0),0); },
+    fmt(n){ return '₹' + (Number(n)||0).toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2}); },
+    say(m,k){ if(window.toast) toast(m,k||'success'); },
+    async init(){ await this.loadSites(); },
+    async loadSites(){
+      const r = await fetch('/projects/api/sites?include_closed='+(this.showClosed?1:0));
+      if(r.ok){ const d=await r.json(); this.sites=d.sites; this.canEdit=d.can_edit; }
+    },
+    editSite(s){
+      this.form = s ? {...s} : {name:'',client:'',wo_no:'',location:'',status:'open',retention_pct:5,cess_pct:1,tds_pct:2,gst_pct:18};
+      this.drawer = true;
+    },
+    async saveSite(){
+      if(!this.form.name || !this.form.name.trim()){ this.say('Site name is required','error'); return; }
+      const r = await fetch('/projects/api/sites',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(this.form)});
+      if(!r.ok){ const d=await r.json().catch(()=>({})); this.say(d.detail||'Failed','error'); return; }
+      this.drawer=false; await this.loadSites(); this.say('Saved');
+    },
+    async delSite(s){
+      if(!confirm('Remove '+s.name+'? A site with BOQ items is closed, not deleted.')) return;
+      const r = await fetch('/projects/api/sites/'+s.id,{method:'DELETE'});
+      if(!r.ok){ this.say('Failed','error'); return; }
+      await this.loadSites(); if(this.boqSite===s.id){ this.boqSite=0; this.boq=[]; }
+    },
+    async loadBoq(){
+      if(!this.boqSite){ this.boq=[]; return; }
+      const r = await fetch('/projects/api/sites/'+this.boqSite+'/boq');
+      if(r.ok){ const d=await r.json(); this.boq=d.items.map(i=>({code:i.code,description:i.description,unit:i.unit,qty:i.qty,rate:i.rate})); this.canEdit=d.can_edit; }
+    },
+    async saveBoq(){
+      if(!this.boqSite) return;
+      this.boqSaving=true;
+      try{
+        const r = await fetch('/projects/api/sites/'+this.boqSite+'/boq',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({items:this.boq})});
+        if(!r.ok){ const d=await r.json().catch(()=>({})); this.say(d.detail||'Failed','error'); return; }
+        await this.loadBoq(); this.say('BOQ saved');
+      } finally { this.boqSaving=false; }
+    },
+  };
+}
+</script>
+{% endblock %}
