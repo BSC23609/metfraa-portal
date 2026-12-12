@@ -7,8 +7,9 @@ keeps its data). Later slices add measurements -> JMR and RA bills.
 import logging
 from datetime import datetime
 
-from fastapi import APIRouter, Depends, HTTPException, Request
-from fastapi.responses import HTMLResponse
+import re
+from fastapi import APIRouter, Depends, HTTPException, Request, UploadFile, File
+from fastapi.responses import HTMLResponse, Response
 from fastapi.templating import Jinja2Templates
 from sqlalchemy.orm import Session
 
@@ -611,3 +612,77 @@ def api_bill_delete(bid: int, user: Employee = Depends(get_current_user),
     db.delete(b)
     db.commit()
     return {"ok": True}
+
+
+# --------------------------------------------------------------- PO upload -> BOQ
+
+_PO_MAX = 4 * 1024 * 1024  # keep under Vercel's ~4.5MB request limit
+_UNIT_RE = re.compile(r"\b(nos?|no\.?|mt|m\.?t|sqm|sq\.?m|cum|cu\.?m|rmt|rm|mtr|m|kg|kgs|ton|tonne|each|ea|ls|lot|set|pair|litre|ltr|l)\b", re.I)
+_NUM = r"[-+]?\d[\d,]*\.?\d*"
+
+
+def _parse_po_text(text: str):
+    """Best-effort: pull candidate BOQ rows (description, unit, qty, rate) from PO
+    text. Rough — meant to be reviewed/edited before adding, not trusted blindly."""
+    rows = []
+    for raw in (text or "").splitlines():
+        line = raw.strip()
+        if len(line) < 6:
+            continue
+        nums = re.findall(_NUM, line.replace("₹", " "))
+        um = _UNIT_RE.search(line)
+        if not um or len(nums) < 2:
+            continue
+        vals = [float(n.replace(",", "")) for n in nums if n.replace(",", "") not in ("", ".")]
+        if len(vals) < 2:
+            continue
+        rate = vals[-1] if len(vals) >= 2 else 0
+        qty = vals[-2] if len(vals) >= 2 else 0
+        desc = line[:um.start()].strip(" .:-|\t") or line
+        desc = re.sub(r"^\d+[.)]\s*", "", desc)  # drop a leading serial number
+        if not desc:
+            continue
+        rows.append({"description": desc[:180], "unit": um.group(0),
+                     "qty": qty, "rate": rate})
+    return rows[:200]
+
+
+@router.post("/api/sites/{sid}/po")
+async def api_po_upload(sid: int, file: UploadFile = File(...),
+                        user: Employee = Depends(get_current_user),
+                        db: Session = Depends(get_db)):
+    """Store a PO PDF on the site and return best-effort candidate BOQ rows."""
+    _guard(db, user)
+    _ensure()
+    s = db.query(PWSite).filter(PWSite.id == sid).first()
+    if not s:
+        raise HTTPException(status_code=404, detail="Site not found")
+    data = await file.read()
+    if len(data) > _PO_MAX:
+        raise HTTPException(status_code=413, detail="PO file too large (max 4 MB).")
+    s.po_content = data
+    s.po_filename = file.filename or "po.pdf"
+    db.commit()
+    candidates = []
+    try:
+        import io
+        from pypdf import PdfReader
+        reader = PdfReader(io.BytesIO(data))
+        text = "\n".join((pg.extract_text() or "") for pg in reader.pages)
+        candidates = _parse_po_text(text)
+    except Exception as e:
+        log.warning("[po] parse failed: %s", e)
+    return {"ok": True, "filename": s.po_filename, "candidates": candidates}
+
+
+@router.get("/api/sites/{sid}/po")
+def api_po_download(sid: int, user: Employee = Depends(get_current_user),
+                   db: Session = Depends(get_db)):
+    _guard(db, user)
+    _ensure()
+    s = db.query(PWSite).filter(PWSite.id == sid).first()
+    if not s or not s.po_content:
+        raise HTTPException(status_code=404, detail="No PO on file")
+    fn = s.po_filename or "po.pdf"
+    return Response(content=bytes(s.po_content), media_type="application/pdf",
+                    headers={"Content-Disposition": f'inline; filename="{fn}"'})
