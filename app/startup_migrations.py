@@ -509,3 +509,62 @@ def run_startup_migrations() -> None:
         "This runs on EVERY cold start while INIT_DB is set — "
         "unset INIT_DB in Vercel now that the schema is current."
     )
+
+
+# ============================================================
+# Automatic, signature-gated schema sync (replaces the INIT_DB dance).
+#
+# Instead of a human setting INIT_DB=true, deploying, then unsetting it, the
+# app fingerprints the schema (the migration list + the set of model tables).
+# On cold start it compares that fingerprint against the last-applied one stored
+# in app_schema_meta. If unchanged it does nothing but one quick SELECT; if a
+# table or migration was added/changed, it runs create_all + the migrations once
+# and records the new fingerprint. No env toggling, and it is self-applying on
+# the first request after any schema change ships.
+# ============================================================
+import hashlib as _hashlib
+
+
+def schema_signature() -> str:
+    from .database import Base
+    parts = list(STARTUP_MIGRATIONS) + sorted(Base.metadata.tables.keys())
+    return _hashlib.sha256("||".join(parts).encode("utf-8")).hexdigest()[:16]
+
+
+def ensure_schema(force: bool = False) -> bool:
+    """Create missing tables + apply migrations only when the schema fingerprint
+    changed (or force=True). Returns True if it actually applied anything, so the
+    caller can run the one-time seeds in the same pass. Never raises."""
+    from .database import Base
+    sig = schema_signature()
+    current = None
+    try:
+        with engine.begin() as conn:
+            conn.execute(text(
+                "CREATE TABLE IF NOT EXISTS app_schema_meta "
+                "(k VARCHAR(64) PRIMARY KEY, v VARCHAR(128))"))
+            current = conn.execute(
+                text("SELECT v FROM app_schema_meta WHERE k='schema_sig'")).scalar()
+    except Exception as e:
+        log.warning("[schema] meta check failed, will attempt apply: %s", e)
+
+    if not force and current == sig:
+        return False  # already current — fast path, nothing to do
+
+    try:
+        Base.metadata.create_all(bind=engine)
+    except Exception as e:
+        log.error("[schema] create_all failed: %s", e)
+    try:
+        run_startup_migrations()
+    except Exception as e:
+        log.error("[schema] migrations failed: %s", e)
+    try:
+        with engine.begin() as conn:
+            conn.execute(text(
+                "INSERT INTO app_schema_meta (k, v) VALUES ('schema_sig', :v) "
+                "ON CONFLICT (k) DO UPDATE SET v = :v"), {"v": sig})
+    except Exception as e:
+        log.warning("[schema] could not record fingerprint: %s", e)
+    log.warning("[schema] applied schema sync (sig=%s)", sig)
+    return True

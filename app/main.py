@@ -46,7 +46,7 @@ from .routes import expense as expense_routes
 from .routes import expense_ui as expense_ui_routes
 from .routes import people as people_routes
 from .services.scheduler import start_scheduler
-from .startup_migrations import run_startup_migrations
+from .startup_migrations import run_startup_migrations, ensure_schema
 
 settings = get_settings()
 
@@ -61,12 +61,20 @@ async def lifespan(app: FastAPI):
         data_dir = os.path.join(os.path.dirname(__file__), "data")
         os.makedirs(data_dir, exist_ok=True)
 
-    if not IS_VERCEL or os.getenv("INIT_DB", "").lower() in ("1", "true"):
-        Base.metadata.create_all(bind=engine)
-        try:
-            run_startup_migrations()
-        except Exception as e:
-            print(f"[startup] Migrations failed: {e}")
+    # Schema is kept current automatically: ensure_schema() fingerprints the
+    # models + migration list and only does real work when something changed, so
+    # new tables/columns self-apply on the first cold start after a deploy — no
+    # INIT_DB dance. INIT_DB=true still forces a full apply + reseed if ever needed.
+    force_init = os.getenv("INIT_DB", "").lower() in ("1", "true")
+    schema_changed = False
+    try:
+        schema_changed = ensure_schema(force=force_init)
+    except Exception as e:
+        print(f"[startup] ensure_schema failed: {e}")
+
+    # Seeds are heavier (data loads) and self-guarded; run them when the schema
+    # changed, when forced, or in local dev.
+    if schema_changed or force_init or not IS_VERCEL:
         try:
             from .spare_parts_seed import seed_spare_parts
             seeded = seed_spare_parts()
