@@ -730,6 +730,126 @@
     </div>
   </div>
 
+  <!-- ============ DAILY REPORT ============ -->
+  <div x-show="tab === 'daily'">
+    <div class="flex flex-wrap items-center gap-3 mb-5">
+      <select x-model.number="dailySite" @change="loadDpr()" class="rounded-lg border-metfraa-gray-300 text-sm font-semibold">
+        <option value="0">— Select a site —</option>
+        <template x-for="s in sites" :key="s.id"><option :value="s.id" x-text="s.name + (s.status==='closed'?' (closed)':'')"></option></template>
+      </select>
+      <input type="date" x-model="dprDate" @change="loadDpr()" class="rounded-lg border-metfraa-gray-300 text-sm">
+      <span class="px-2 py-1 rounded-full text-xs font-bold" :class="dprMeta.saved?'bg-green-100 text-green-800':'bg-metfraa-gray-100 text-metfraa-gray-500'" x-text="dprMeta.saved?'Saved':'Not saved'"></span>
+    </div>
+
+    <template x-if="!dailySite"><p class="text-sm text-metfraa-gray-500">Select a site to fill the daily report.</p></template>
+
+    <div x-show="dailySite" class="space-y-5">
+      <!-- header -->
+      <div class="bg-white rounded-xl border border-metfraa-gray-200 p-5 grid grid-cols-3 gap-3">
+        <div><label class="text-xs text-metfraa-gray-500 block mb-1">Weather</label><select x-model="dpr.weather" :disabled="!canEdit" class="w-full rounded-lg border-metfraa-gray-300 text-sm"><option value=""></option><template x-for="w in dprMeta.weather_opts" :key="w"><option x-text="w"></option></template></select></div>
+        <div><label class="text-xs text-metfraa-gray-500 block mb-1">Working hours</label><input x-model="dpr.hours" :disabled="!canEdit" class="w-full rounded-lg border-metfraa-gray-300 text-sm"></div>
+        <div><label class="text-xs text-metfraa-gray-500 block mb-1">Client / PEB visitor</label><input x-model="dpr.visitors" :disabled="!canEdit" class="w-full rounded-lg border-metfraa-gray-300 text-sm"></div>
+      </div>
+
+      <!-- labour muster -->
+      <div class="bg-white rounded-xl border border-metfraa-gray-200 p-5">
+        <div class="flex items-center justify-between mb-3"><div class="font-bold text-metfraa-ink">Labour muster</div><div class="text-sm">Total <b x-text="dprLabTotal"></b></div></div>
+        <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2">
+          <template x-for="t in dprMeta.trades" :key="t">
+            <div class="flex items-center gap-2"><label class="text-xs text-metfraa-gray-600 flex-1 truncate" :title="t" x-text="t"></label>
+              <input type="number" min="0" step="1" :value="dpr.labour[t]||''" @input="dpr.labour[t]=$event.target.value===''?0:Number($event.target.value)" :disabled="!canEdit" placeholder="0" class="w-16 rounded border-metfraa-gray-300 text-sm text-right"></div>
+          </template>
+        </div>
+        <div class="grid grid-cols-2 gap-3 max-w-sm mt-4">
+          <div><label class="text-xs text-metfraa-gray-500 block mb-1">Total OT hours</label><input type="number" step="0.5" min="0" x-model.number="dpr.ot_total" :disabled="!canEdit" class="w-full rounded-lg border-metfraa-gray-300 text-sm"></div>
+          <div><label class="text-xs text-metfraa-gray-500 block mb-1">Night shift labour</label><input type="number" step="1" min="0" x-model.number="dpr.night" :disabled="!canEdit" class="w-full rounded-lg border-metfraa-gray-300 text-sm"></div>
+        </div>
+      </div>
+
+      <!-- machinery -->
+      <div class="bg-white rounded-xl border border-metfraa-gray-200 p-5">
+        <div class="font-bold text-metfraa-ink mb-3">Plant &amp; machinery <span class="text-xs font-normal text-metfraa-gray-500">— hours run today</span></div>
+        <div class="grid grid-cols-2 sm:grid-cols-3 gap-2">
+          <template x-for="m in dprMeta.machines" :key="m">
+            <div class="flex items-center gap-2"><label class="text-xs text-metfraa-gray-600 flex-1 truncate" :title="m" x-text="m"></label>
+              <input type="number" min="0" step="0.5" :value="machinesMap[m]||''" @input="machinesMap[m]=$event.target.value===''?0:Number($event.target.value)" :disabled="!canEdit" placeholder="hrs" class="w-16 rounded border-metfraa-gray-300 text-sm text-right"></div>
+          </template>
+        </div>
+      </div>
+
+      <!-- work done -->
+      <div class="bg-white rounded-xl border border-metfraa-gray-200 p-5">
+        <div class="flex items-center justify-between mb-3"><div class="font-bold text-metfraa-ink">Work done today</div><button x-show="canEdit" @click="addAct()" class="px-3 py-1.5 rounded-lg border border-metfraa-gray-300 text-sm font-semibold">+ Line</button></div>
+        <div class="overflow-x-auto"><table class="w-full text-sm">
+          <thead class="text-metfraa-gray-500"><tr class="text-left"><th class="py-1 font-semibold min-w-[180px]">BOQ item / activity</th><th class="py-1 font-semibold text-right">Qty</th><th class="py-1 font-semibold">Unit</th><th class="py-1 font-semibold">Location / grid</th><th></th></tr></thead>
+          <tbody>
+            <template x-for="(a,i) in dpr.activities" :key="i">
+              <tr class="border-t border-metfraa-gray-100 align-top">
+                <td class="py-1 pr-2"><select x-model.number="a.boq_item_id" :disabled="!canEdit" class="w-full rounded border-metfraa-gray-300 text-sm"><option :value="null">— free text —</option><template x-for="b in dprMeta.boq" :key="b.id"><option :value="b.id" x-text="b.label"></option></template></select>
+                  <input x-model="a.desc" placeholder="activity (if not in BOQ)" :disabled="!canEdit" class="w-full rounded border-metfraa-gray-300 text-sm mt-1"></td>
+                <td class="py-1 pr-2"><input type="number" step="0.001" x-model.number="a.qty" :disabled="!canEdit" class="w-24 rounded border-metfraa-gray-300 text-sm text-right"></td>
+                <td class="py-1 pr-2"><input x-model="a.unit" :disabled="!canEdit" class="w-16 rounded border-metfraa-gray-300 text-sm"></td>
+                <td class="py-1 pr-2"><input x-model="a.location" :disabled="!canEdit" class="w-full rounded border-metfraa-gray-300 text-sm"></td>
+                <td class="py-1"><button x-show="canEdit" @click="delAct(i)" class="text-red-600 font-bold">✕</button></td>
+              </tr>
+            </template>
+          </tbody>
+        </table></div>
+        <p x-show="!dpr.activities.length" class="text-xs text-metfraa-gray-400 mt-2">Add what was completed today against BOQ items — the running record you build measurements from.</p>
+      </div>
+
+      <!-- materials -->
+      <div class="bg-white rounded-xl border border-metfraa-gray-200 p-5">
+        <div class="flex items-center justify-between mb-3"><div class="font-bold text-metfraa-ink">Material received</div><button x-show="canEdit" @click="addMat()" class="px-3 py-1.5 rounded-lg border border-metfraa-gray-300 text-sm font-semibold">+ Line</button></div>
+        <div class="overflow-x-auto"><table class="w-full text-sm">
+          <thead class="text-metfraa-gray-500"><tr class="text-left"><th class="py-1 font-semibold min-w-[150px]">Material</th><th class="py-1 font-semibold text-right">Qty</th><th class="py-1 font-semibold">Unit</th><th class="py-1 font-semibold">Challan / DC no.</th><th class="py-1 font-semibold">Supplier</th><th></th></tr></thead>
+          <tbody>
+            <template x-for="(m,i) in dpr.materials" :key="i">
+              <tr class="border-t border-metfraa-gray-100">
+                <td class="py-1 pr-2"><input x-model="m.item" placeholder="Cement OPC 53 / TMT 12mm" :disabled="!canEdit" class="w-full rounded border-metfraa-gray-300 text-sm"></td>
+                <td class="py-1 pr-2"><input type="number" step="0.001" x-model.number="m.qty" :disabled="!canEdit" class="w-20 rounded border-metfraa-gray-300 text-sm text-right"></td>
+                <td class="py-1 pr-2"><input x-model="m.unit" :disabled="!canEdit" class="w-14 rounded border-metfraa-gray-300 text-sm"></td>
+                <td class="py-1 pr-2"><input x-model="m.challan" :disabled="!canEdit" class="w-full rounded border-metfraa-gray-300 text-sm"></td>
+                <td class="py-1 pr-2"><input x-model="m.supplier" :disabled="!canEdit" class="w-full rounded border-metfraa-gray-300 text-sm"></td>
+                <td class="py-1"><button x-show="canEdit" @click="delMat(i)" class="text-red-600 font-bold">✕</button></td>
+              </tr>
+            </template>
+          </tbody>
+        </table></div>
+      </div>
+
+      <!-- day cost & value -->
+      <div class="bg-white rounded-xl border border-metfraa-gray-200 p-5">
+        <div class="flex items-center justify-between mb-3"><div class="font-bold text-metfraa-ink">Day cost &amp; value</div><button @click="tab='setup'" class="text-sm text-metfraa-blue font-semibold">Rates</button></div>
+        <template x-if="!dprMeta.rates_set"><p class="text-sm text-metfraa-gray-500">Set a daily wage per trade and an hourly cost per machine in <b>Setup</b> (or this site's Rates), and this panel works out the day's cost, value and margin live.</p></template>
+        <template x-if="dprMeta.rates_set">
+          <div class="grid grid-cols-2 md:grid-cols-3 gap-3">
+            <div class="rounded-lg bg-metfraa-gray-50 p-3"><div class="text-xs text-metfraa-gray-500">Labour payable</div><div class="text-lg font-bold text-metfraa-ink" x-text="fmt(dcLabourPay)"></div></div>
+            <div class="rounded-lg bg-metfraa-gray-50 p-3"><div class="text-xs text-metfraa-gray-500">Machinery cost</div><div class="text-lg font-bold text-metfraa-ink" x-text="fmt(dcMachineCost)"></div></div>
+            <div class="rounded-lg bg-metfraa-gray-50 p-3"><div class="text-xs text-metfraa-gray-500">Total day cost</div><div class="text-lg font-bold text-metfraa-ink" x-text="fmt(dcTotalCost)"></div></div>
+            <div class="rounded-lg bg-metfraa-gray-50 p-3"><div class="text-xs text-metfraa-gray-500">Day value (daywork)</div><div class="text-lg font-bold text-metfraa-ink" x-text="fmt(dcDaywork)"></div></div>
+            <div class="rounded-lg bg-metfraa-gray-50 p-3"><div class="text-xs text-metfraa-gray-500">Work done (item rate)</div><div class="text-lg font-bold text-metfraa-ink" x-text="fmt(dcMeasured)"></div></div>
+            <div class="rounded-lg bg-metfraa-gray-50 p-3"><div class="text-xs text-metfraa-gray-500">Margin on the day</div><div class="text-lg font-bold" :class="dcMargin>=0?'text-green-700':'text-red-600'" x-text="fmt(dcMargin)"></div></div>
+          </div>
+        </template>
+      </div>
+
+      <!-- notes -->
+      <div class="bg-white rounded-xl border border-metfraa-gray-200 p-5 space-y-3">
+        <div class="font-bold text-metfraa-ink">Remarks, hindrance &amp; safety</div>
+        <div><label class="text-xs text-metfraa-gray-500 block mb-1">Work remarks</label><textarea x-model="dpr.remarks" rows="2" :disabled="!canEdit" class="w-full rounded-lg border-metfraa-gray-300 text-sm"></textarea></div>
+        <div><label class="text-xs text-metfraa-gray-500 block mb-1">Hindrance / idle time (reason, hours)</label><textarea x-model="dpr.hindrance" rows="2" :disabled="!canEdit" placeholder="e.g. Drawing not released for grid 5-8; crane idle 4 hrs" class="w-full rounded-lg border-metfraa-gray-300 text-sm"></textarea><p class="text-xs text-metfraa-gray-400 mt-1">Write hindrance the same day — it is the only record that supports an EOT or idle-charges claim later.</p></div>
+        <div><label class="text-xs text-metfraa-gray-500 block mb-1">Safety observation / incident</label><textarea x-model="dpr.safety" rows="2" :disabled="!canEdit" class="w-full rounded-lg border-metfraa-gray-300 text-sm"></textarea></div>
+      </div>
+
+      <div x-show="canEdit" class="flex flex-wrap gap-2">
+        <button @click="saveDpr()" class="px-4 py-2 rounded-lg bg-metfraa-blue text-white text-sm font-bold">Save daily report</button>
+        <button @click="copyYesterdayLabour()" class="px-4 py-2 rounded-lg border border-metfraa-gray-300 text-sm font-semibold">Copy yesterday's labour</button>
+        <button x-show="dprMeta.saved" @click="delDpr()" class="px-4 py-2 rounded-lg border border-red-200 text-red-600 text-sm font-semibold">Delete this day</button>
+      </div>
+    </div>
+  </div>
+
   <!-- ============ MOBILISATION ============ -->
   <div x-show="tab === 'mob'">
     <div class="flex flex-wrap items-center gap-3 mb-5">
@@ -990,7 +1110,7 @@
 function siteWorks(){
   return {
     mode:'mgmt',
-    mgmtTabs:[{id:'mob',label:'Mobilisation'},{id:'meas',label:'Measurements'},{id:'jmr',label:'JMR'},{id:'bills',label:'RA Bills'},{id:'boq',label:'BOQ & Rates'},{id:'sites',label:'Sites'},{id:'setup',label:'Setup'}],
+    mgmtTabs:[{id:'mob',label:'Mobilisation'},{id:'daily',label:'Daily report'},{id:'meas',label:'Measurements'},{id:'jmr',label:'JMR'},{id:'bills',label:'RA Bills'},{id:'boq',label:'BOQ & Rates'},{id:'sites',label:'Sites'},{id:'setup',label:'Setup'}],
     wageTabs:[{id:'att',label:'Attendance'},{id:'pay',label:'Weekly Pay'},{id:'labour',label:'Labour master'},{id:'adv',label:'Advances'},{id:'setup',label:'Setup'}],
     get tabs(){ return this.mode==='wages' ? this.wageTabs : this.mgmtTabs; },
     setMode(m){ this.mode=m; this.tab = (m==='wages' ? 'att' : 'sites'); },
@@ -1012,6 +1132,18 @@ function siteWorks(){
     ratesDrawer:false, ratesSite:0, ratesOwn:false, ratesData:{trades:{},machines:{},ot_rate:0,ot_bill:0}, ratesTradeList:[], ratesMachineList:[],
     // ----- mobilisation -----
     mobSite:0, chk:[], chkCats:[], chkStates:[['pending','To do'],['doing','In progress'],['done','Done'],['na','Not applicable']], chkOpen:0, chkCrit:0, chkDone:0, chkTotal:0, chkDrawer:false, chkForm:{},
+    // ----- daily report (DPR) -----
+    dailySite:0, dprDate:'', dpr:{labour:{},machines:[],activities:[],materials:[],ot_total:0,night:0,hours:'8',weather:'',visitors:'',remarks:'',hindrance:'',safety:''}, machinesMap:{}, dprMeta:{trades:[],machines:[],boq:[],rates:{trades:{},machines:{},ot_rate:0,ot_bill:0},rates_set:false,weather_opts:[],saved:false,locked:false},
+    boqRate(id){ const b=this.dprMeta.boq.find(x=>x.id===id); return b?Number(b.rate)||0:0; },
+    tRate(t,w){ const r=this.dprMeta.rates.trades[t]; return r&&r[w]!=null?Number(r[w]):0; },
+    mRate(m,w){ const r=this.dprMeta.rates.machines[m]; return r&&r[w]!=null?Number(r[w]):0; },
+    get dprLabTotal(){ let s=0; for(const k in this.dpr.labour) s+=Number(this.dpr.labour[k])||0; return s; },
+    get dcLabourPay(){ let s=0; this.dprMeta.trades.forEach(t=>s+=(Number(this.dpr.labour[t])||0)*this.tRate(t,'pay')); s+=(Number(this.dpr.ot_total)||0)*(Number(this.dprMeta.rates.ot_rate)||0); return s; },
+    get dcMachineCost(){ let s=0; this.dprMeta.machines.forEach(m=>s+=(Number(this.machinesMap[m])||0)*this.mRate(m,'cost')); return s; },
+    get dcDaywork(){ let s=0; this.dprMeta.trades.forEach(t=>s+=(Number(this.dpr.labour[t])||0)*this.tRate(t,'bill')); s+=(Number(this.dpr.ot_total)||0)*(Number(this.dprMeta.rates.ot_bill)||0); this.dprMeta.machines.forEach(m=>s+=(Number(this.machinesMap[m])||0)*this.mRate(m,'bill')); return s; },
+    get dcMeasured(){ let s=0; (this.dpr.activities||[]).forEach(a=>{ if(a.boq_item_id) s+=(Number(a.qty)||0)*this.boqRate(a.boq_item_id); }); return s; },
+    get dcTotalCost(){ return this.dcLabourPay+this.dcMachineCost; },
+    get dcMargin(){ return Math.max(this.dcDaywork,this.dcMeasured)-this.dcTotalCost; },
     get chkByCat(){ const g={}; this.chk.forEach(c=>{ (g[c.category||'Other']=g[c.category||'Other']||[]).push(c); }); return g; },
     get chkPct(){ return this.chkTotal?Math.round(this.chkDone/this.chkTotal*100):0; },
     chkStateCls(c,s){ if(c.status!==s) return 'bg-metfraa-gray-100 text-metfraa-gray-600'; return s==='done'?'bg-green-600 text-white':s==='doing'?'bg-amber-500 text-white':s==='na'?'bg-metfraa-gray-400 text-white':'bg-metfraa-blue text-white'; },
@@ -1039,6 +1171,7 @@ function siteWorks(){
     onTab(v){
       if(v==='setup'){ this.loadConfig(); return; }
       if(v==='mob'){ if(!this.mobSite){ const s=this.sites.find(x=>x.status!=='closed')||this.sites[0]; if(s) this.mobSite=s.id; } this.loadChk(); return; }
+      if(v==='daily'){ if(!this.dailySite){ const s=this.sites.find(x=>x.status!=='closed')||this.sites[0]; if(s) this.dailySite=s.id; } if(!this.dprDate) this.dprDate=this.today(); this.loadDpr(); return; }
       if(['labour','att','pay','adv'].includes(v)){
         if(!this.paySite){ const s=this.sites.find(x=>x.status!=='closed')||this.sites[0]; if(s){ this.paySite=s.id; return; } }
         this.onPaySite();
@@ -1193,6 +1326,44 @@ function siteWorks(){
       const r = await fetch('/projects/api/sites/'+this.ratesSite+'/rates',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({own_rates:this.ratesOwn,rates:this.ratesData})});
       if(!r.ok){ const d=await r.json().catch(()=>({})); this.say(d.detail||'Failed','error'); return; }
       this.ratesDrawer=false; this.say('Rates saved');
+    },
+    // ----- daily report -----
+    async loadDpr(){
+      if(!this.dailySite){ return; }
+      const r = await fetch('/projects/api/sites/'+this.dailySite+'/dpr?date='+encodeURIComponent(this.dprDate));
+      if(!r.ok) return;
+      const d = await r.json();
+      this.dpr = d.dpr; this.dpr.labour = this.dpr.labour||{};
+      this.dprMeta = {trades:d.trades,machines:d.machines,boq:d.boq,rates:d.rates,rates_set:d.rates_set,weather_opts:d.weather_opts,saved:d.saved,locked:d.locked};
+      // machines list -> map for grid binding
+      const mm={}; (this.dpr.machines||[]).forEach(x=>mm[x.name]=x.hours); this.machinesMap=mm;
+      this.canEdit=d.can_edit;
+    },
+    addAct(){ this.dpr.activities.push({boq_item_id:null,desc:'',qty:null,unit:'',location:''}); },
+    delAct(i){ this.dpr.activities.splice(i,1); },
+    addMat(){ this.dpr.materials.push({item:'',qty:null,unit:'',challan:'',supplier:''}); },
+    delMat(i){ this.dpr.materials.splice(i,1); },
+    async saveDpr(){
+      const machines = Object.keys(this.machinesMap).map(n=>({name:n,hours:this.machinesMap[n]})).filter(x=>Number(x.hours)>0);
+      const payload = {...this.dpr, machines, date:this.dprDate};
+      const r = await fetch('/projects/api/sites/'+this.dailySite+'/dpr',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
+      if(!r.ok){ const d=await r.json().catch(()=>({})); this.say(d.detail||'Failed','error'); return; }
+      await this.loadDpr(); this.say('Daily report saved');
+    },
+    async delDpr(){
+      if(!confirm('Delete this day’s report?')) return;
+      const r = await fetch('/projects/api/sites/'+this.dailySite+'/dpr?date='+encodeURIComponent(this.dprDate),{method:'DELETE'});
+      if(!r.ok){ this.say('Failed','error'); return; }
+      await this.loadDpr(); this.say('Deleted');
+    },
+    async copyYesterdayLabour(){
+      const d0=new Date(this.dprDate+'T00:00:00'); d0.setDate(d0.getDate()-1);
+      const prev=d0.toLocaleDateString('en-CA');
+      const r = await fetch('/projects/api/sites/'+this.dailySite+'/dpr?date='+prev);
+      if(!r.ok){ this.say('Could not read previous day','error'); return; }
+      const d=await r.json();
+      this.dpr.labour = {...(d.dpr.labour||{})}; this.dpr.ot_total = d.dpr.ot_total||0; this.dpr.night = d.dpr.night||0;
+      this.say('Copied labour from '+prev);
     },
     // ----- mobilisation -----
     async loadChk(){

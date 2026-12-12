@@ -1563,3 +1563,129 @@ def api_chk_standard(sid: int, user: Employee = Depends(get_current_user),
         n += 1
     db.commit()
     return {"ok": True, "added": n}
+
+
+# ==================================================================== #
+#  DAILY REPORT (DPR)                                                   #
+# ==================================================================== #
+
+WEATHER_OPTS = ["Clear", "Cloudy", "Light rain", "Heavy rain", "Very hot", "Windy"]
+
+
+def _jload(txt, default):
+    import json as _json
+    try:
+        v = _json.loads(txt) if txt else default
+        return v if v is not None else default
+    except Exception:
+        return default
+
+
+def _rates_set(rates) -> bool:
+    for v in (rates.get("trades") or {}).values():
+        if _num(v.get("pay"), 0) or _num(v.get("bill"), 0):
+            return True
+    return False
+
+
+def _dpr_json(d: PWDpr) -> dict:
+    return {"id": d.id, "date": d.ddate.isoformat(),
+            "labour": _jload(d.labour_json, {}),
+            "ot_total": d.ot_total or 0,
+            "machines": _jload(d.machines_json, []),
+            "activities": _jload(d.activities_json, []),
+            "materials": _jload(d.materials_json, []),
+            "night": d.night or 0, "hours": d.shift_hours or "",
+            "weather": d.weather or "", "visitors": d.visitors or "",
+            "remarks": d.remarks or "", "hindrance": d.hindrance or "",
+            "safety": d.safety or ""}
+
+
+@router.get("/api/sites/{sid}/dpr")
+def api_dpr(sid: int, date: str | None = None,
+            user: Employee = Depends(get_current_user), db: Session = Depends(get_db)):
+    _guard(db, user); _ensure()
+    s = _site_or_404(db, sid)
+    d = _parse_date(date)
+    rec = db.query(PWDpr).filter(PWDpr.site_id == sid, PWDpr.ddate == d).first()
+    boq = [{"id": b.id, "label": ((b.code + " · ") if b.code else "") + (b.description or "")[:70],
+            "rate": b.rate or 0, "unit": b.unit or ""}
+           for b in db.query(PWBoqItem).filter(PWBoqItem.site_id == sid).order_by(
+               PWBoqItem.sort_order, PWBoqItem.id).all()]
+    rates = _site_rates(db, s)
+    return {"date": d.isoformat(), "saved": bool(rec), "locked": False,
+            "dpr": _dpr_json(rec) if rec else {
+                "labour": {}, "ot_total": 0, "machines": [], "activities": [],
+                "materials": [], "night": 0, "hours": "8", "weather": "", "visitors": "",
+                "remarks": "", "hindrance": "", "safety": ""},
+            "trades": _cfg_trades(db), "machines": _cfg_machines(db),
+            "boq": boq, "rates": rates, "rates_set": _rates_set(rates),
+            "weather_opts": WEATHER_OPTS, "can_edit": _can_edit(db, user)}
+
+
+@router.post("/api/sites/{sid}/dpr")
+async def api_dpr_save(sid: int, request: Request,
+                       user: Employee = Depends(get_current_user),
+                       db: Session = Depends(get_db)):
+    _guard(db, user); _ensure()
+    if not _can_edit(db, user):
+        raise HTTPException(status_code=403, detail="Read-only access")
+    _site_or_404(db, sid)
+    b = await request.json()
+    d = _parse_date(b.get("date"))
+    import json as _json
+    rec = db.query(PWDpr).filter(PWDpr.site_id == sid, PWDpr.ddate == d).first()
+    if not rec:
+        rec = PWDpr(site_id=sid, ddate=d)
+        db.add(rec)
+    # labour: keep only positive counts
+    labour = {}
+    for k, v in (b.get("labour") or {}).items():
+        n = _num(v, 0)
+        if n:
+            labour[k] = n
+    machines = []
+    for m in (b.get("machines") or []):
+        hrs = _num(m.get("hours"), 0)
+        if hrs and m.get("name"):
+            machines.append({"name": m.get("name"), "hours": hrs})
+    acts = []
+    for a in (b.get("activities") or []):
+        if a.get("boq_item_id") or (a.get("desc") or "").strip() or _num(a.get("qty"), 0):
+            acts.append({"boq_item_id": (int(a["boq_item_id"]) if a.get("boq_item_id") else None),
+                         "desc": (a.get("desc") or "").strip(), "qty": _num(a.get("qty"), 0),
+                         "unit": (a.get("unit") or "").strip(), "location": (a.get("location") or "").strip()})
+    mats = []
+    for m in (b.get("materials") or []):
+        if (m.get("item") or "").strip() or _num(m.get("qty"), 0):
+            mats.append({"item": (m.get("item") or "").strip(), "qty": _num(m.get("qty"), 0),
+                         "unit": (m.get("unit") or "").strip(), "challan": (m.get("challan") or "").strip(),
+                         "supplier": (m.get("supplier") or "").strip()})
+    rec.labour_json = _json.dumps(labour)
+    rec.ot_total = _num(b.get("ot_total"), 0)
+    rec.machines_json = _json.dumps(machines)
+    rec.activities_json = _json.dumps(acts)
+    rec.materials_json = _json.dumps(mats)
+    rec.night = _num(b.get("night"), 0)
+    rec.shift_hours = (b.get("hours") or "").strip()
+    rec.weather = (b.get("weather") or "").strip()
+    rec.visitors = (b.get("visitors") or "").strip()
+    rec.remarks = (b.get("remarks") or "").strip()
+    rec.hindrance = (b.get("hindrance") or "").strip()
+    rec.safety = (b.get("safety") or "").strip()
+    db.commit()
+    return {"ok": True, "id": rec.id}
+
+
+@router.delete("/api/sites/{sid}/dpr")
+def api_dpr_delete(sid: int, date: str | None = None,
+                   user: Employee = Depends(get_current_user), db: Session = Depends(get_db)):
+    _guard(db, user); _ensure()
+    if not _can_edit(db, user):
+        raise HTTPException(status_code=403, detail="Read-only access")
+    d = _parse_date(date)
+    rec = db.query(PWDpr).filter(PWDpr.site_id == sid, PWDpr.ddate == d).first()
+    if rec:
+        db.delete(rec)
+        db.commit()
+    return {"ok": True}
