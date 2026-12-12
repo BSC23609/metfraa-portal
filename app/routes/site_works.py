@@ -2210,6 +2210,12 @@ _SEED_PATH = _os.path.join(_os.path.dirname(_os.path.dirname(__file__)), "seed",
 
 
 def _load_seed():
+    # Prefer the embedded module (always bundled by Vercel); fall back to the file.
+    try:
+        from ..seed_data import PW_DEC_SEED
+        return PW_DEC_SEED
+    except Exception:
+        pass
     try:
         with open(_SEED_PATH, encoding="utf-8") as fh:
             return _json2.load(fh)
