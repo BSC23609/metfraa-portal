@@ -2127,3 +2127,26 @@ class PWVendorRate(Base):
     category = Column(String(60), nullable=False)
     rate = Column(Float, default=0)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+
+class PWAttn(Base):
+    """Category-wise site attendance entered by the site engineer, with a
+    mandatory photo (stored on OneDrive). module = civil | peb."""
+    __tablename__ = "pw_attn"
+    __table_args__ = (UniqueConstraint("site_id", "vendor_id", "adate",
+                                       name="uq_pw_attn_site_vendor_date"),)
+    id = Column(Integer, primary_key=True)
+    site_id = Column(Integer, ForeignKey("pw_sites.id"), index=True, nullable=False)
+    vendor_id = Column(Integer, ForeignKey("pw_vendors.id"), index=True, nullable=True)
+    adate = Column(Date, index=True, nullable=False)
+    module = Column(String(10), default="peb")        # civil | peb
+    counts_json = Column(Text)                         # {category: count}
+    manpower = Column(Float, default=0)                # for lump-mode contractors
+    ot_hours = Column(Float, default=0)
+    photo_path = Column(String(400))                   # OneDrive path
+    note = Column(String(300))
+    submitted_by_id = Column(Integer, index=True)      # Employee.id
+    submitted_by_name = Column(String(160))
+    submitted_at = Column(DateTime, default=datetime.utcnow)
+    status = Column(String(20), default="submitted")   # submitted (payment carries approval)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)

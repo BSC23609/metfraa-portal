@@ -1164,8 +1164,84 @@
     </div>
   </div>
 
-  <!-- ============ ATTENDANCE (daily manpower log) ============ -->
-  <div x-show="tab === 'attn'">
+  <!-- ============ ATTENDANCE (category-wise, Civil + PEB) ============ -->
+  <div x-show="tab === 'attn' || tab === 'cattn'">
+    <div class="flex flex-wrap items-center gap-3 mb-4">
+      <select x-model.number="anSite" @change="loadAttnSetup(); loadAttn()" class="rounded-lg border-metfraa-gray-300 text-sm font-semibold">
+        <option value="0">— Select a site —</option>
+        <template x-for="s in sites" :key="s.id"><option :value="s.id" x-text="s.name"></option></template>
+      </select>
+      <input type="month" x-model="anMonth" @change="loadAttn()" class="rounded-lg border-metfraa-gray-300 text-sm">
+    </div>
+    <p class="text-xs text-metfraa-gray-500 mb-4">Filled daily by the site engineer. Enter the head-count by category for each contractor and attach a site photo (required).</p>
+
+    <template x-if="!anSite"><p class="text-sm text-metfraa-gray-500">Select a site.</p></template>
+
+    <div x-show="anSite" class="grid lg:grid-cols-2 gap-5">
+      <!-- entry form -->
+      <div x-show="canEdit" class="bg-white rounded-xl border border-metfraa-gray-200 p-5 space-y-3 self-start">
+        <div class="flex items-center justify-between"><div class="font-bold text-metfraa-ink" x-text="anEditing?'Edit attendance':'Record attendance'"></div><button x-show="anEditing" @click="startAttn()" class="text-xs text-metfraa-blue font-semibold">+ New</button></div>
+        <div class="grid grid-cols-2 gap-2">
+          <div><label class="text-xs text-metfraa-gray-500 block mb-1">Contractor *</label><select x-model.number="anVendor" class="w-full rounded-lg border-metfraa-gray-300 text-sm"><option value="0">— select —</option><template x-for="c in anContractors" :key="c.id"><option :value="c.id" x-text="c.name + (c.mode==='lump'?' (lump)':'')"></option></template></select></div>
+          <div><label class="text-xs text-metfraa-gray-500 block mb-1">Date *</label><input type="date" x-model="anForm.adate" class="w-full rounded-lg border-metfraa-gray-300 text-sm"></div>
+        </div>
+        <template x-if="anVendor && anVendorMode!=='lump'">
+          <div>
+            <label class="text-xs text-metfraa-gray-500 block mb-1">Head count by category</label>
+            <div class="grid grid-cols-2 sm:grid-cols-3 gap-2">
+              <template x-for="c in anCats" :key="c">
+                <div class="flex items-center gap-1"><label class="text-xs text-metfraa-gray-600 flex-1 truncate" :title="c" x-text="c"></label><input type="number" min="0" step="1" :value="anCount(c)" @input="anSetCount(c,$event.target.value)" placeholder="0" class="w-14 rounded border-metfraa-gray-300 text-sm text-right"></div>
+              </template>
+            </div>
+          </div>
+        </template>
+        <template x-if="anVendor && anVendorMode==='lump'">
+          <div><label class="text-xs text-metfraa-gray-500 block mb-1">Manpower (head count) <span x-show="anVendorUnit" class="text-metfraa-gray-400" x-text="'— billed per '+anVendorUnit"></span></label><input type="number" min="0" step="1" x-model.number="anForm.manpower" class="w-28 rounded-lg border-metfraa-gray-300 text-sm text-right"></div>
+        </template>
+        <div class="grid grid-cols-2 gap-2">
+          <div><label class="text-xs text-metfraa-gray-500 block mb-1">OT hours (total)</label><input type="number" step="0.5" min="0" x-model.number="anForm.ot_hours" class="w-full rounded-lg border-metfraa-gray-300 text-sm"></div>
+          <div class="flex items-end"><div class="text-sm text-metfraa-gray-600">Total: <b class="text-metfraa-ink" x-text="anFormTotal"></b></div></div>
+        </div>
+        <div><label class="text-xs text-metfraa-gray-500 block mb-1">Note</label><input x-model="anForm.note" class="w-full rounded-lg border-metfraa-gray-300 text-sm"></div>
+        <div>
+          <label class="text-xs text-metfraa-gray-500 block mb-1" x-text="anEditing?'Replace site photo (optional)':'Site photo *'"></label>
+          <input type="file" accept="image/*" capture="environment" @change="pickPhoto($event)" class="block w-full text-sm text-metfraa-gray-600 file:mr-3 file:py-2 file:px-3 file:rounded-lg file:border-0 file:bg-metfraa-gray-100 file:text-sm file:font-semibold">
+          <img x-show="anPhotoPreview" :src="anPhotoPreview" class="mt-2 h-32 rounded-lg object-cover border border-metfraa-gray-200">
+          <p x-show="anEditing" class="text-xs text-metfraa-gray-400 mt-1">Leave empty to keep the existing photo.</p>
+        </div>
+        <button @click="submitAttn()" :disabled="anSaving" class="w-full py-2.5 rounded-lg bg-metfraa-blue text-white text-sm font-bold" x-text="anSaving?'Saving…':'Submit attendance'"></button>
+      </div>
+
+      <!-- list -->
+      <div>
+        <div class="flex items-center gap-2 mb-2"><div class="font-bold text-metfraa-ink">This month</div><div class="flex-1"></div><span class="text-xs text-metfraa-gray-500" x-text="anRows.length+' entries'"></span></div>
+        <template x-if="!anRows.length"><p class="text-sm text-metfraa-gray-500">No attendance yet this month.</p></template>
+        <div x-show="anRows.length" class="bg-white rounded-xl border border-metfraa-gray-200 divide-y divide-metfraa-gray-100">
+          <template x-for="row in anRows" :key="row.id">
+            <div class="p-3 flex items-start gap-3">
+              <button @click="anViewId=row.id" class="shrink-0"><img x-show="row.has_photo" :src="'/projects/api/attn/'+row.id+'/photo'" class="w-14 h-14 rounded-lg object-cover border border-metfraa-gray-200" loading="lazy"><span x-show="!row.has_photo" class="w-14 h-14 rounded-lg bg-metfraa-gray-100 flex items-center justify-center text-metfraa-gray-400 text-xs">no photo</span></button>
+              <div class="flex-1 min-w-0">
+                <div class="flex items-center justify-between"><span class="font-semibold text-metfraa-ink text-sm" x-text="row.adate"></span><span class="text-sm font-bold text-metfraa-ink" x-text="row.total"></span></div>
+                <div class="text-xs text-metfraa-gray-600" x-text="row.vendor||'—'"></div>
+                <div class="text-xs text-metfraa-gray-500" x-text="countsSummary(row)"></div>
+                <div class="text-xs text-metfraa-gray-400" x-text="(row.ot_hours?('OT '+row.ot_hours+'h · '):'')+'by '+(row.by||'—')"></div>
+              </div>
+              <template x-if="canEdit"><div class="flex flex-col gap-1 shrink-0"><button @click="editAttn(row)" class="text-xs text-metfraa-blue font-semibold">Edit</button><button @click="delAttn(row)" class="text-xs text-red-600 font-semibold">Delete</button></div></template>
+            </div>
+          </template>
+        </div>
+      </div>
+    </div>
+
+    <!-- photo viewer -->
+    <div x-show="anViewId" x-cloak class="fixed inset-0 z-50 flex items-center justify-center p-4" @click="anViewId=0">
+      <div class="absolute inset-0 bg-black/70"></div>
+      <img :src="anViewId?('/projects/api/attn/'+anViewId+'/photo'):''" class="relative max-h-[90vh] max-w-full rounded-lg">
+    </div>
+  </div>
+
+  <!-- ============ ATTENDANCE (daily manpower log, legacy — hidden) ============ -->
+  <div x-show="tab === '_mp_legacy'">
     <div class="flex flex-wrap items-center gap-3 mb-5">
       <select x-model.number="mpSite" @change="loadManpower()" class="rounded-lg border-metfraa-gray-300 text-sm font-semibold">
         <option value="0">— Select a site —</option>
@@ -1620,7 +1696,7 @@ function siteWorks(){
     openModule(m){ this.view='module'; this.mode=m; const t=(m==='wages'?'payrun':'board'); if(this.tab===t){ this.onTab(t); } else { this.tab=t; } },
     backToLanding(){ this.view='landing'; this.tab=''; },
     backOut(){ if(this.wagesOnly){ window.location.href='/'; } else { this.backToLanding(); } },
-    mgmtTabs:[{id:'board',label:'Site board'},{id:'mob',label:'Mobilisation'},{id:'daily',label:'Daily report'},{id:'labreg',label:'Labour register'},{id:'meas',label:'Measurements'},{id:'jmr',label:'JMR'},{id:'bills',label:'RA Bills'},{id:'boq',label:'BOQ & Rates'},{id:'sites',label:'Sites'},{id:'setup',label:'Setup'}],
+    mgmtTabs:[{id:'board',label:'Site board'},{id:'mob',label:'Mobilisation'},{id:'daily',label:'Daily report'},{id:'cattn',label:'Attendance'},{id:'labreg',label:'Labour register'},{id:'meas',label:'Measurements'},{id:'jmr',label:'JMR'},{id:'bills',label:'RA Bills'},{id:'boq',label:'BOQ & Rates'},{id:'sites',label:'Sites'},{id:'setup',label:'Setup'}],
     wageTabs:[{id:'payrun',label:'Weekly Payment'},{id:'bills',label:'Bills'},{id:'attn',label:'Attendance'},{id:'outstanding',label:'Outstanding'},{id:'vendors',label:'Contractors & Vendors'},{id:'rates',label:'Rates'},{id:'setup',label:'Setup'}],
     get tabs(){ return this.mode==='wages' ? this.wageTabs : this.mgmtTabs; },
     setMode(m){ this.mode=m; this.tab = (m==='wages' ? 'payrun' : 'board'); },
@@ -1643,6 +1719,9 @@ function siteWorks(){
     osList:[],
     mpSite:0, mpVendor:0, mpMonth:'', mpRows:[], mpTotals:{days:0,mandays:0,hours:0}, mpForm:{},
     rgSite:0, rgCats:[], rgRows:[], rgAllVendors:[], rgAddVendor:0, rgSaving:false,
+    // category-wise attendance (Civil + PEB)
+    anModule:'peb', anSite:0, anVendor:0, anMonth:'', anCats:[], anContractors:[], anRows:[], anSaving:false,
+    anForm:{}, anPhotoBlob:null, anPhotoPreview:'', anEditing:0, anViewId:0,
     vtypeLabel(t){ const m=Object.fromEntries(this.vendorTypes); return m[t]||t; },
     get cbGross(){ let s=0; (this.cbForm.lines||[]).forEach(l=>{ s+=(Number(l.qty)||0)*(Number(l.rate)||0); }); return Math.round(s*100)/100; },
     get cbTds(){ return Math.round(this.cbGross*(Number(this.cbForm.tds_pct)||0))/100; },
@@ -1704,7 +1783,8 @@ function siteWorks(){
       if(v==='bills'){ this.loadConBills(); return; }
       if(v==='payrun'){ if(!this.prWeek) this.prWeek=this.today(); this.loadPayRun(); this.loadPrHistory(); return; }
       if(v==='outstanding'){ this.loadOutstanding(); return; }
-      if(v==='attn'){ if(!this.mpMonth) this.mpMonth=this.today().slice(0,7); if(!this.vendorsList.length) this.loadVendors(); this.loadManpower(); return; }
+      if(v==='attn'){ this.onEnterAttn('peb'); return; }
+      if(v==='cattn'){ if(!this.anSite){ const s=this.sites.find(x=>x.status!=='closed')||this.sites[0]; if(s) this.anSite=s.id; } this.onEnterAttn('civil'); return; }
       if(v==='rates'){ this.loadRatesGrid(); return; }
       if(v==='board'){ if(!this.boardSite){ const s=this.sites.find(x=>x.status!=='closed')||this.sites[0]; if(s) this.boardSite=s.id; } this.loadBoard(); return; }
       if(v==='labreg'){ if(!this.labregSite){ const s=this.sites.find(x=>x.status!=='closed')||this.sites[0]; if(s) this.labregSite=s.id; } this.loadLabReg(); return; }
@@ -1992,7 +2072,76 @@ function siteWorks(){
         await this.loadRatesGrid(); this.say('Rates saved');
       } finally { this.rgSaving=false; }
     },
-    // attendance / manpower log
+    // ===== category-wise attendance (Civil + PEB) =====
+    newAnForm(){ return {counts:{},manpower:null,ot_hours:null,note:'',adate:this.today()}; },
+    get anVendorMode(){ const c=this.anContractors.find(x=>x.id===this.anVendor); return c?c.mode:'category'; },
+    get anVendorUnit(){ const c=this.anContractors.find(x=>x.id===this.anVendor); return c?(c.unit||''):''; },
+    async onEnterAttn(mod){
+      this.anModule=mod;
+      if(!this.anMonth) this.anMonth=this.today().slice(0,7);
+      if(!this.anForm.counts) this.anForm=this.newAnForm();
+      await this.loadAttnSetup(); await this.loadAttn();
+    },
+    async loadAttnSetup(){
+      if(!this.anSite){ this.anContractors=[]; this.anCats=[]; return; }
+      const r=await fetch('/projects/api/attn-setup?site='+this.anSite+'&module='+this.anModule);
+      if(r.ok){ const d=await r.json(); this.anCats=d.categories; this.anContractors=d.contractors; this.canEdit=d.can_edit; }
+    },
+    async loadAttn(){
+      if(!this.anSite){ this.anRows=[]; return; }
+      let q='?site='+this.anSite+'&module='+this.anModule+'&month='+this.anMonth;
+      if(this.anVendor) q+='&vendor='+this.anVendor;
+      const r=await fetch('/projects/api/attn'+q);
+      if(r.ok){ const d=await r.json(); this.anRows=d.rows; this.canEdit=d.can_edit; }
+    },
+    get anFormTotal(){ let s=0; if(this.anVendorMode==='lump'){ s=Number(this.anForm.manpower)||0; } else { for(const k in this.anForm.counts) s+=Number(this.anForm.counts[k])||0; } return s; },
+    anCount(cat){ return this.anForm.counts[cat]!=null?this.anForm.counts[cat]:''; },
+    anSetCount(cat,val){ this.anForm.counts[cat]=(val===''?0:Number(val)); },
+    resizeImage(file){
+      return new Promise((resolve)=>{
+        try{
+          const img=new Image(); const url=URL.createObjectURL(file);
+          img.onload=()=>{ URL.revokeObjectURL(url);
+            const max=1600; let w=img.width,h=img.height;
+            if(w>max||h>max){ if(w>h){ h=Math.round(h*max/w); w=max; } else { w=Math.round(w*max/h); h=max; } }
+            const cv=document.createElement('canvas'); cv.width=w; cv.height=h;
+            cv.getContext('2d').drawImage(img,0,0,w,h);
+            cv.toBlob(b=>resolve(b||file),'image/jpeg',0.82);
+          };
+          img.onerror=()=>resolve(file); img.src=url;
+        }catch(e){ resolve(file); }
+      });
+    },
+    async pickPhoto(e){
+      const f=e.target.files&&e.target.files[0]; if(!f) return;
+      const blob=await this.resizeImage(f);
+      this.anPhotoBlob=blob; this.anPhotoPreview=URL.createObjectURL(blob);
+    },
+    startAttn(){ this.anForm=this.newAnForm(); this.anPhotoBlob=null; this.anPhotoPreview=''; this.anEditing=0; },
+    editAttn(row){ this.anVendor=row.vendor_id; this.anForm={counts:{...row.counts},manpower:row.manpower,ot_hours:row.ot_hours,note:row.note,adate:row.adate}; this.anEditing=row.id; this.anPhotoBlob=null; this.anPhotoPreview=''; },
+    async submitAttn(){
+      if(!this.anSite){ this.say('Select a site','error'); return; }
+      if(!this.anVendor){ this.say('Select a contractor','error'); return; }
+      if(this.anFormTotal<=0){ this.say('Enter at least one head count','error'); return; }
+      if(!this.anEditing && !this.anPhotoBlob){ this.say('A site photo is required','error'); return; }
+      this.anSaving=true;
+      try{
+        const fd=new FormData();
+        fd.append('site_id',this.anSite); fd.append('module',this.anModule);
+        fd.append('vendor_id',this.anVendor); fd.append('adate',this.anForm.adate||this.today());
+        fd.append('counts',JSON.stringify(this.anVendorMode==='lump'?{}:this.anForm.counts));
+        fd.append('manpower',this.anVendorMode==='lump'?(this.anForm.manpower||0):0);
+        fd.append('ot_hours',this.anForm.ot_hours||0); fd.append('note',this.anForm.note||'');
+        if(this.anEditing) fd.append('attn_id',this.anEditing);
+        if(this.anPhotoBlob) fd.append('photo',this.anPhotoBlob,'site.jpg');
+        const r=await fetch('/projects/api/attn',{method:'POST',body:fd});
+        if(!r.ok){ const d=await r.json().catch(()=>({})); this.say(d.detail||'Failed','error'); return; }
+        this.startAttn(); await this.loadAttn(); this.say('Attendance saved');
+      } finally { this.anSaving=false; }
+    },
+    async delAttn(row){ if(!confirm('Delete attendance for '+row.adate+'?')) return; const r=await fetch('/projects/api/attn/'+row.id,{method:'DELETE'}); if(r.ok) await this.loadAttn(); },
+    countsSummary(row){ const c=row.counts||{}; const parts=Object.keys(c).filter(k=>c[k]).map(k=>k+' '+c[k]); if(row.manpower) parts.push('Manpower '+row.manpower); return parts.join(', ')||'—'; },
+    // attendance / manpower log (legacy, retained — not shown)
     newMpForm(){ return {mdate:this.today(),manpower:null,in_time:'9am',out_time:'6pm',hrs_per_head:8,remark:''}; },
     async loadManpower(){
       if(!this.mpSite){ this.mpRows=[]; this.mpTotals={days:0,mandays:0,hours:0}; return; }

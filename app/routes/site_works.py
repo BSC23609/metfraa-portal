@@ -8,7 +8,7 @@ import logging
 from datetime import datetime
 
 import re
-from fastapi import APIRouter, Depends, HTTPException, Request, UploadFile, File
+from fastapi import APIRouter, Depends, HTTPException, Request, UploadFile, File, Form
 from fastapi.responses import HTMLResponse, Response
 from fastapi.templating import Jinja2Templates
 from sqlalchemy.orm import Session
@@ -20,7 +20,7 @@ from datetime import date as _date
 from ..models import (Employee, PWSite, PWBoqItem, PWJmr, PWMeasurement,
                       PWBill, PWBillLine, PWGang, PWWorker, PWAttendance,
                       PWAdvance, PWPayRun, PWConfig, PWDpr, PWChk,
-                      PWVendor, PWConBill, PWPayApproval, PWManpower, PWSiteVendor, PWVendorRate)
+                      PWVendor, PWConBill, PWPayApproval, PWManpower, PWSiteVendor, PWVendorRate, PWAttn)
 
 router = APIRouter(prefix="/projects", tags=["site-works"])
 log = logging.getLogger("site_works")
@@ -36,7 +36,7 @@ def _ensure():
         return
     for m in (PWSite, PWBoqItem, PWJmr, PWMeasurement, PWBill, PWBillLine,
               PWGang, PWWorker, PWAttendance, PWAdvance, PWPayRun,
-              PWConfig, PWDpr, PWChk, PWVendor, PWConBill, PWPayApproval, PWManpower, PWSiteVendor, PWVendorRate):
+              PWConfig, PWDpr, PWChk, PWVendor, PWConBill, PWPayApproval, PWManpower, PWSiteVendor, PWVendorRate, PWAttn):
         try:
             m.__table__.create(bind=engine, checkfirst=True)
         except Exception as e:  # pragma: no cover
@@ -2528,4 +2528,168 @@ def api_rates_grid_remove(sid: int, vid: int, user: Employee = Depends(get_curre
     db.query(PWSiteVendor).filter(PWSiteVendor.site_id == sid,
                                   PWSiteVendor.vendor_id == vid).delete()
     db.commit()
+    return {"ok": True}
+
+
+# ==================================================================== #
+#  CATEGORY-WISE ATTENDANCE — site-engineer entry with OneDrive photo  #
+# ==================================================================== #
+
+from ..services import onedrive as _onedrive   # noqa: E402
+
+_ATTN_MAX = 4 * 1024 * 1024  # OneDrive simple-upload cap
+
+
+def _site_contractor_modes(db, sid):
+    """{vendor_id: 'category'|'lump'} for a site; lump rows also give unit."""
+    out = {}
+    for sv in db.query(PWSiteVendor).filter(PWSiteVendor.site_id == sid).all():
+        out[sv.vendor_id] = {"mode": sv.mode or "category",
+                             "unit": sv.lump_unit or "", "rate": sv.lump_rate or 0}
+    return out
+
+
+@router.get("/api/attn-setup")
+def api_attn_setup(site: int | None = None, module: str = "peb",
+                   user: Employee = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Categories + contractors available for attendance on a site."""
+    _guard(db, user); _ensure()
+    cats = _cfg_trades(db)
+    modes = _site_contractor_modes(db, site) if site else {}
+    vendors = db.query(PWVendor).filter(PWVendor.active == True).order_by(PWVendor.name).all()  # noqa: E712
+    if module == "peb" and site and modes:
+        # PEB: prefer contractors actually assigned to the site (with rates)
+        vids = set(modes.keys())
+        contractors = [v for v in vendors if v.id in vids] or vendors
+    else:
+        contractors = vendors
+    return {"categories": cats,
+            "contractors": [{"id": v.id, "name": v.name,
+                             "mode": (modes.get(v.id, {}).get("mode") or "category"),
+                             "unit": (modes.get(v.id, {}).get("unit") or "")}
+                            for v in contractors],
+            "can_edit": _can_edit(db, user)}
+
+
+def _attn_json(a: PWAttn, vendors=None) -> dict:
+    return {"id": a.id, "site_id": a.site_id, "vendor_id": a.vendor_id or 0,
+            "vendor": (vendors or {}).get(a.vendor_id, "") if a.vendor_id else "",
+            "adate": a.adate.isoformat(), "module": a.module or "peb",
+            "counts": _jload(a.counts_json, {}), "manpower": a.manpower or 0,
+            "ot_hours": a.ot_hours or 0, "note": a.note or "",
+            "has_photo": bool(a.photo_path),
+            "by": a.submitted_by_name or "", "at": a.submitted_at.isoformat() if a.submitted_at else "",
+            "total": sum(_num(v, 0) for v in _jload(a.counts_json, {}).values()) or (a.manpower or 0)}
+
+
+@router.get("/api/attn")
+def api_attn_list(site: int | None = None, vendor: int | None = None,
+                  month: str | None = None, module: str = "peb",
+                  user: Employee = Depends(get_current_user), db: Session = Depends(get_db)):
+    _guard(db, user); _ensure()
+    q = db.query(PWAttn).filter(PWAttn.module == module)
+    if site:
+        q = q.filter(PWAttn.site_id == site)
+    if vendor:
+        q = q.filter(PWAttn.vendor_id == vendor)
+    if month:
+        try:
+            y, mo = month.split("-")[:2]
+            from datetime import timedelta
+            start = _date(int(y), int(mo), 1)
+            end = (start.replace(day=28) + timedelta(days=10)).replace(day=1)
+            q = q.filter(PWAttn.adate >= start, PWAttn.adate < end)
+        except Exception:
+            pass
+    rows = q.order_by(PWAttn.adate.desc(), PWAttn.id.desc()).limit(400).all()
+    vendors = {v.id: v.name for v in db.query(PWVendor).all()}
+    out = [_attn_json(a, vendors) for a in rows]
+    return {"rows": out, "can_edit": _can_edit(db, user)}
+
+
+@router.post("/api/attn")
+async def api_attn_save(
+        site_id: int = Form(...), adate: str = Form(...), module: str = Form("peb"),
+        vendor_id: int = Form(0), counts: str = Form("{}"), manpower: float = Form(0),
+        ot_hours: float = Form(0), note: str = Form(""), attn_id: int = Form(0),
+        photo: UploadFile = File(None),
+        user: Employee = Depends(get_current_user), db: Session = Depends(get_db)):
+    _guard(db, user); _ensure()
+    if not _can_edit(db, user):
+        raise HTTPException(status_code=403, detail="Read-only access")
+    d = _parse_date(adate)
+    vid = int(vendor_id) or None
+    import json as _json
+    try:
+        counts_obj = {k: _num(v, 0) for k, v in (_json.loads(counts) or {}).items() if _num(v, 0)}
+    except Exception:
+        counts_obj = {}
+    total = sum(counts_obj.values()) + _num(manpower, 0)
+    existing = None
+    if attn_id:
+        existing = db.query(PWAttn).filter(PWAttn.id == int(attn_id)).first()
+    if not existing:
+        existing = db.query(PWAttn).filter(
+            PWAttn.site_id == int(site_id), PWAttn.vendor_id == vid,
+            PWAttn.adate == d, PWAttn.module == module).first()
+    # photo is mandatory on first submission
+    photo_bytes = await photo.read() if photo is not None else b""
+    if not existing and not photo_bytes:
+        raise HTTPException(status_code=400, detail="A site photo is required")
+    if total <= 0:
+        raise HTTPException(status_code=400, detail="Enter at least one head count")
+    rec = existing or PWAttn(site_id=int(site_id), vendor_id=vid, adate=d, module=module)
+    if not existing:
+        db.add(rec)
+    rec.counts_json = _json.dumps(counts_obj)
+    rec.manpower = _num(manpower, 0)
+    rec.ot_hours = _num(ot_hours, 0)
+    rec.note = (note or "").strip()[:300]
+    rec.submitted_by_id = user.id
+    rec.submitted_by_name = getattr(user, "name", None) or getattr(user, "email", "") or ""
+    # upload photo if provided
+    if photo_bytes:
+        if len(photo_bytes) > _ATTN_MAX:
+            raise HTTPException(status_code=400, detail="Photo too large (max 4 MB). Try again — the app resizes it.")
+        site = db.query(PWSite).filter(PWSite.id == int(site_id)).first()
+        sname = re.sub(r"[^A-Za-z0-9 _-]", "", (site.name if site else "site"))[:40]
+        ext = ".jpg"
+        fname = f"{d.isoformat()}_{(vid or 0)}_{int(datetime.utcnow().timestamp())}{ext}"
+        path = f"Metfraa Portal/Project Attendance/{module.upper()}/{sname}/{fname}"
+        try:
+            _onedrive.upload_to_path(photo_bytes, path, content_type="image/jpeg", timeout=9.0)
+            rec.photo_path = path
+        except Exception as e:
+            log.warning("[attn] photo upload failed: %s", e)
+            if not existing:
+                raise HTTPException(status_code=502, detail="Could not save the photo to OneDrive — try again")
+    db.commit()
+    return {"ok": True, "id": rec.id}
+
+
+@router.get("/api/attn/{aid}/photo")
+def api_attn_photo(aid: int, user: Employee = Depends(get_current_user),
+                   db: Session = Depends(get_db)):
+    _guard(db, user); _ensure()
+    a = db.query(PWAttn).filter(PWAttn.id == aid).first()
+    if not a or not a.photo_path:
+        raise HTTPException(status_code=404, detail="No photo")
+    try:
+        data = _onedrive.download_from_path(a.photo_path)
+    except Exception:
+        data = None
+    if not data:
+        raise HTTPException(status_code=404, detail="Photo unavailable")
+    return Response(content=data, media_type="image/jpeg")
+
+
+@router.delete("/api/attn/{aid}")
+def api_attn_delete(aid: int, user: Employee = Depends(get_current_user),
+                    db: Session = Depends(get_db)):
+    _guard(db, user); _ensure()
+    if not _can_edit(db, user):
+        raise HTTPException(status_code=403, detail="Read-only access")
+    a = db.query(PWAttn).filter(PWAttn.id == aid).first()
+    if a:
+        db.delete(a); db.commit()
     return {"ok": True}
