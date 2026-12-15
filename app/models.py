@@ -551,6 +551,8 @@ class EmployeeAccess(Base):
     plant_admin = Column(Boolean, default=False, nullable=False)
     project_ops_admin = Column(Boolean, default=False, nullable=False)
     maint_admin = Column(Boolean, default=False, nullable=False)
+    pw_verifier = Column(Boolean, default=False, nullable=False)
+    pw_approver = Column(Boolean, default=False, nullable=False)
     kpi_access = Column(Boolean, default=True, nullable=False)
     expense_access = Column(Boolean, default=True, nullable=False)
     ehs_access = Column(Boolean, default=True, nullable=False)

@@ -109,6 +109,8 @@
           <label class="flex items-center gap-1.5"><input type="checkbox" id="f-plant_admin"> Plant Admin</label>
           <label class="flex items-center gap-1.5"><input type="checkbox" id="f-project_ops_admin"> Project Ops Admin</label>
           <label class="flex items-center gap-1.5"><input type="checkbox" id="f-maint_admin"> Maintenance Admin</label>
+          <label class="flex items-center gap-1.5"><input type="checkbox" id="f-pw_verifier"> Wages Verifier</label>
+          <label class="flex items-center gap-1.5"><input type="checkbox" id="f-pw_approver"> Wages Approver</label>
         </div>
       </div>
 
@@ -129,7 +131,7 @@
 </style>
 <script>
 let EMPS = [], editing = null;
-const ROLE_KEYS = ["is_superadmin","is_hr_admin","kpi_admin","expense_admin","ehs_admin","gatepass_admin","plant_admin","project_ops_admin","maint_admin"];
+const ROLE_KEYS = ["is_superadmin","is_hr_admin","kpi_admin","expense_admin","ehs_admin","gatepass_admin","plant_admin","project_ops_admin","maint_admin","pw_verifier","pw_approver"];
 const ACCESS_KEYS = ["kpi_access","expense_access","ehs_access"];
 
 async function load() {
@@ -177,6 +179,8 @@ function render() {
         ${e.plant_admin?badge('PLANT-A','bg-teal-50 text-teal-700'):''}
         ${e.project_ops_admin?badge('PROJ-A','bg-indigo-50 text-indigo-700'):''}
         ${e.maint_admin?badge('MAINT-A','bg-rose-50 text-rose-700'):''}
+        ${e.pw_verifier?badge('WAGE-V','bg-amber-50 text-amber-700'):''}
+        ${e.pw_approver?badge('WAGE-A','bg-emerald-50 text-emerald-700'):''}
       </td>
       <td class="px-3 py-3 text-xs font-bold">${e.expense_level}</td>
       <td class="px-3 py-3 text-xs">${e.is_active?'Active':'Inactive'}</td>

@@ -26,6 +26,8 @@ class Access:
     plant_admin: bool = False
     project_ops_admin: bool = False
     maint_admin: bool = False
+    pw_verifier: bool = False
+    pw_approver: bool = False
     kpi_access: bool = True
     expense_access: bool = True
     ehs_access: bool = True
@@ -69,6 +71,19 @@ class Access:
         return self.superadmin or self.project_ops_admin
 
     @property
+    def can_verify_pay(self) -> bool:
+        # Projects team verifies the weekly wage run. Project-ops admin and
+        # superadmin can always verify; the dedicated flag lets a verifier do
+        # it without the rest of project-ops admin.
+        return self.superadmin or self.project_ops_admin or self.pw_verifier
+
+    @property
+    def can_approve_pay(self) -> bool:
+        # Management approves the verified run, which releases the email to
+        # accounts. superadmin always; the flag grants it on its own.
+        return self.superadmin or self.pw_approver
+
+    @property
     def can_admin_maint(self) -> bool:
         # Maintenance (CMMS) module. superadmin implies it; the flag lets the
         # maintenance team run it without any other admin rights.
@@ -90,6 +105,8 @@ def get_access(db: Session, user: Employee) -> Access:
         plant_admin=getattr(row, 'plant_admin', False),
         project_ops_admin=getattr(row, 'project_ops_admin', False),
         maint_admin=getattr(row, 'maint_admin', False),
+        pw_verifier=getattr(row, 'pw_verifier', False),
+        pw_approver=getattr(row, 'pw_approver', False),
         kpi_access=row.kpi_access,
         expense_access=row.expense_access,
         ehs_access=row.ehs_access,

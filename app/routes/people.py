@@ -40,7 +40,7 @@ templates = Jinja2Templates(directory="app/templates")
 
 ROLE_FIELDS = ["is_superadmin", "is_hr_admin", "kpi_admin", "expense_admin",
                "ehs_admin", "gatepass_admin", "plant_admin", "project_ops_admin",
-               "maint_admin"]
+               "maint_admin", "pw_verifier", "pw_approver"]
 ACCESS_FIELDS = ["kpi_access", "expense_access", "ehs_access"]
 
 
