@@ -2152,3 +2152,50 @@ class PWAttn(Base):
     submitted_at = Column(DateTime, default=datetime.utcnow)
     status = Column(String(20), default="submitted")   # submitted (payment carries approval)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+
+class PWPayWeek(Base):
+    """A weekly wage run for one payment cycle (Friday -> Thursday).
+
+    Built from pw_attn x pw_vendor_rates for the week. Moves through the
+    approval chain: draft -> verified (Projects team) -> approved (Management,
+    which emails Accounts) -> sent. One run per (module, week_start)."""
+    __tablename__ = "pw_pay_weeks"
+    __table_args__ = (UniqueConstraint("module", "week_start",
+                                       name="uq_pw_pay_week"),)
+    id = Column(Integer, primary_key=True)
+    module = Column(String(10), default="peb")          # civil | peb
+    week_start = Column(Date, index=True, nullable=False)   # Friday
+    week_end = Column(Date, nullable=False)                 # Thursday
+    status = Column(String(20), default="draft")        # draft|verified|approved|sent
+    total = Column(Float, default=0)                    # sum of line amounts
+    built_at = Column(DateTime, default=datetime.utcnow)
+    verified_by_id = Column(Integer)
+    verified_by_name = Column(String(160))
+    verified_at = Column(DateTime)
+    approved_by_id = Column(Integer)
+    approved_by_name = Column(String(160))
+    approved_at = Column(DateTime)
+    sent_at = Column(DateTime)
+    note = Column(String(400))
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+
+class PWPayLine(Base):
+    """One contractor's line on a weekly pay run: computed from the week's
+    attendance, with an editable final amount."""
+    __tablename__ = "pw_pay_lines"
+    id = Column(Integer, primary_key=True)
+    week_id = Column(Integer, ForeignKey("pw_pay_weeks.id"), index=True, nullable=False)
+    site_id = Column(Integer, ForeignKey("pw_sites.id"), index=True, nullable=False)
+    vendor_id = Column(Integer, ForeignKey("pw_vendors.id"), index=True, nullable=False)
+    site_name = Column(String(160))
+    vendor_name = Column(String(160))
+    detail_json = Column(Text)          # [{category, mandays, rate, amount}] or lump
+    mandays = Column(Float, default=0)  # total mandays across categories
+    ot_hours = Column(Float, default=0)
+    computed = Column(Float, default=0) # amount the attendance x rate produced
+    amount = Column(Float, default=0)   # final payable (editable, defaults = computed)
+    tds_pct = Column(Float, default=1)
+    note = Column(String(300))
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)

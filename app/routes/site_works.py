@@ -20,7 +20,8 @@ from datetime import date as _date
 from ..models import (Employee, PWSite, PWBoqItem, PWJmr, PWMeasurement,
                       PWBill, PWBillLine, PWGang, PWWorker, PWAttendance,
                       PWAdvance, PWPayRun, PWConfig, PWDpr, PWChk,
-                      PWVendor, PWConBill, PWPayApproval, PWManpower, PWSiteVendor, PWVendorRate, PWAttn)
+                      PWVendor, PWConBill, PWPayApproval, PWManpower, PWSiteVendor, PWVendorRate, PWAttn,
+                      PWPayWeek, PWPayLine)
 
 router = APIRouter(prefix="/projects", tags=["site-works"])
 log = logging.getLogger("site_works")
@@ -36,7 +37,8 @@ def _ensure():
         return
     for m in (PWSite, PWBoqItem, PWJmr, PWMeasurement, PWBill, PWBillLine,
               PWGang, PWWorker, PWAttendance, PWAdvance, PWPayRun,
-              PWConfig, PWDpr, PWChk, PWVendor, PWConBill, PWPayApproval, PWManpower, PWSiteVendor, PWVendorRate, PWAttn):
+              PWConfig, PWDpr, PWChk, PWVendor, PWConBill, PWPayApproval, PWManpower, PWSiteVendor, PWVendorRate, PWAttn,
+              PWPayWeek, PWPayLine):
         try:
             m.__table__.create(bind=engine, checkfirst=True)
         except Exception as e:  # pragma: no cover
@@ -2693,3 +2695,350 @@ def api_attn_delete(aid: int, user: Employee = Depends(get_current_user),
     if a:
         db.delete(a); db.commit()
     return {"ok": True}
+
+
+# ==================================================================
+# Weekly wage run  (Friday -> Thursday)  +  verify / approve chain
+# ==================================================================
+
+from ..services import email_service as _email  # noqa: E402
+
+ACCOUNTS_EMAIL = "accounts@metfraa.com"
+_PAY_DOW = 4   # Friday (Mon=0) — the wage cycle runs Fri -> Thu
+
+
+def _pay_access(db, user):
+    """(can_verify, can_approve) for the current user."""
+    acc = get_access(db, user)
+    return bool(acc.can_verify_pay), bool(acc.can_approve_pay)
+
+
+def _payweek_json(db, w: PWPayWeek, with_lines=True) -> dict:
+    out = {
+        "id": w.id, "module": w.module or "peb",
+        "week_start": w.week_start.isoformat(), "week_end": w.week_end.isoformat(),
+        "status": w.status or "draft", "total": _r2(w.total),
+        "verified_by": w.verified_by_name or "",
+        "verified_at": w.verified_at.isoformat() if w.verified_at else "",
+        "approved_by": w.approved_by_name or "",
+        "approved_at": w.approved_at.isoformat() if w.approved_at else "",
+        "sent_at": w.sent_at.isoformat() if w.sent_at else "",
+        "note": w.note or "",
+    }
+    if with_lines:
+        lines = (db.query(PWPayLine).filter(PWPayLine.week_id == w.id)
+                 .order_by(PWPayLine.site_name, PWPayLine.vendor_name).all())
+        out["lines"] = [{
+            "id": ln.id, "site_id": ln.site_id, "vendor_id": ln.vendor_id,
+            "site": ln.site_name or "", "vendor": ln.vendor_name or "",
+            "detail": _jload(ln.detail_json, []), "mandays": _r2(ln.mandays),
+            "ot_hours": _r2(ln.ot_hours), "computed": _r2(ln.computed),
+            "amount": _r2(ln.amount), "tds_pct": ln.tds_pct or 0,
+            "tds": _r2((ln.amount or 0) * (ln.tds_pct or 0) / 100.0),
+            "net": _r2((ln.amount or 0) - (ln.amount or 0) * (ln.tds_pct or 0) / 100.0),
+            "note": ln.note or "",
+        } for ln in lines]
+    return out
+
+
+def _build_payweek_lines(db, w: PWPayWeek):
+    """(Re)compute lines for a draft week from attendance x rates.
+    Preserves any manually edited amount / note keyed by (site, vendor)."""
+    import json as _json
+    prev = {(ln.site_id, ln.vendor_id): ln
+            for ln in db.query(PWPayLine).filter(PWPayLine.week_id == w.id).all()}
+    # wipe and rebuild
+    db.query(PWPayLine).filter(PWPayLine.week_id == w.id).delete()
+
+    attn = (db.query(PWAttn)
+            .filter(PWAttn.module == (w.module or "peb"),
+                    PWAttn.adate >= w.week_start, PWAttn.adate <= w.week_end,
+                    PWAttn.vendor_id.isnot(None))
+            .all())
+    site_names = {s.id: s.name for s in db.query(PWSite).all()}
+    vendor_rows = {v.id: v for v in db.query(PWVendor).all()}
+    # group attendance by (site, vendor)
+    groups: dict = {}
+    for a in attn:
+        key = (a.site_id, a.vendor_id)
+        g = groups.setdefault(key, {"cats": {}, "manpower": 0.0, "ot": 0.0})
+        for cat, cnt in (_jload(a.counts_json, {}) or {}).items():
+            g["cats"][cat] = g["cats"].get(cat, 0.0) + _num(cnt, 0)
+        g["manpower"] += _num(a.manpower, 0)
+        g["ot"] += _num(a.ot_hours, 0)
+
+    total = 0.0
+    for (sid, vid), g in groups.items():
+        modes = _site_contractor_modes(db, sid)
+        minfo = modes.get(vid, {"mode": "category", "unit": "", "rate": 0})
+        rate_rows = {r.category: (r.rate or 0)
+                     for r in db.query(PWVendorRate).filter(
+                         PWVendorRate.site_id == sid, PWVendorRate.vendor_id == vid).all()}
+        detail = []
+        mandays = 0.0
+        computed = 0.0
+        if (minfo.get("mode") or "category") == "lump":
+            mp = _r2(g["manpower"])
+            rate = _num(minfo.get("rate"), 0)
+            amt = _r2(mp * rate)
+            mandays = mp
+            computed = amt
+            detail.append({"category": f"Lump ({minfo.get('unit') or 'manpower'})",
+                           "mandays": mp, "rate": rate, "amount": amt})
+        else:
+            for cat, md in sorted(g["cats"].items()):
+                md = _r2(md)
+                if md <= 0:
+                    continue
+                rate = _num(rate_rows.get(cat), 0)
+                amt = _r2(md * rate)
+                mandays += md
+                computed += amt
+                detail.append({"category": cat, "mandays": md, "rate": rate, "amount": amt})
+        computed = _r2(computed)
+        v = vendor_rows.get(vid)
+        tds = (v.tds_pct if (v and v.tds_pct is not None) else 1)
+        # preserve a prior manual edit
+        old = prev.get((sid, vid))
+        amount = computed
+        note = ""
+        if old is not None and _r2(old.amount) != _r2(old.computed):
+            amount = _r2(old.amount)   # was manually edited — keep it
+        if old is not None:
+            note = old.note or ""
+        ln = PWPayLine(
+            week_id=w.id, site_id=sid, vendor_id=vid,
+            site_name=site_names.get(sid, ""),
+            vendor_name=(v.name if v else ""),
+            detail_json=_json.dumps(detail), mandays=_r2(mandays),
+            ot_hours=_r2(g["ot"]), computed=computed, amount=_r2(amount),
+            tds_pct=tds, note=note)
+        db.add(ln)
+        total += _num(amount, 0)
+    w.total = _r2(total)
+    w.built_at = datetime.utcnow()
+
+
+@router.get("/api/payweek")
+def api_payweek_get(module: str = "peb", week: str | None = None,
+                    user: Employee = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Return the run for the week that contains `week` (any date). If none
+    exists yet, returns status 'none' with the week bounds so the UI can offer
+    to build it."""
+    _guard(db, user); _ensure()
+    d = _parse_date(week) if week else _date.today()
+    ws = _week_start(d, _PAY_DOW)
+    we = _week_end(ws)
+    cv, ca = _pay_access(db, user)
+    w = (db.query(PWPayWeek)
+         .filter(PWPayWeek.module == module, PWPayWeek.week_start == ws).first())
+    base = {"week_start": ws.isoformat(), "week_end": we.isoformat(),
+            "module": module, "can_verify": cv, "can_approve": ca,
+            "can_edit": _can_edit(db, user), "accounts_email": ACCOUNTS_EMAIL}
+    if not w:
+        return {**base, "exists": False, "week": None}
+    return {**base, "exists": True, "week": _payweek_json(db, w)}
+
+
+@router.post("/api/payweek/build")
+def api_payweek_build(module: str = Form("peb"), week: str = Form(...),
+                      user: Employee = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Create or refresh the draft run for the Fri->Thu week containing `week`."""
+    _guard(db, user); _ensure()
+    if not _can_edit(db, user):
+        raise HTTPException(status_code=403, detail="Read-only access")
+    d = _parse_date(week)
+    ws = _week_start(d, _PAY_DOW)
+    we = _week_end(ws)
+    w = (db.query(PWPayWeek)
+         .filter(PWPayWeek.module == module, PWPayWeek.week_start == ws).first())
+    if w and (w.status or "draft") not in ("draft", "verified"):
+        raise HTTPException(status_code=400,
+                            detail=f"This week is already {w.status} — reopen it before rebuilding.")
+    if not w:
+        w = PWPayWeek(module=module, week_start=ws, week_end=we, status="draft")
+        db.add(w); db.flush()
+    # a refresh of a verified run drops it back to draft (numbers changed)
+    if (w.status or "draft") == "verified":
+        w.status = "draft"
+        w.verified_by_id = None; w.verified_by_name = None; w.verified_at = None
+    _build_payweek_lines(db, w)
+    db.commit()
+    cv, ca = _pay_access(db, user)
+    return {"ok": True, "can_verify": cv, "can_approve": ca,
+            "can_edit": _can_edit(db, user), "accounts_email": ACCOUNTS_EMAIL,
+            "exists": True, "week": _payweek_json(db, w)}
+
+
+@router.patch("/api/payweek/line/{lid}")
+async def api_payweek_line_edit(lid: int, request: Request,
+                                user: Employee = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Edit a line's payable amount / note (allowed while draft or verified)."""
+    _guard(db, user); _ensure()
+    ln = db.query(PWPayLine).filter(PWPayLine.id == lid).first()
+    if not ln:
+        raise HTTPException(status_code=404, detail="Line not found")
+    w = db.query(PWPayWeek).filter(PWPayWeek.id == ln.week_id).first()
+    if not w or (w.status or "draft") not in ("draft", "verified"):
+        raise HTTPException(status_code=400, detail="This run is locked — reopen it to edit.")
+    cv, _ = _pay_access(db, user)
+    if not (_can_edit(db, user) or cv):
+        raise HTTPException(status_code=403, detail="Verifier or Project-Ops access only")
+    body = await request.json()
+    if "amount" in body:
+        ln.amount = _r2(_num(body.get("amount"), 0))
+    if "note" in body:
+        ln.note = (str(body.get("note") or "").strip())[:300]
+    # recompute the run total
+    w.total = _r2(sum(_num(x.amount, 0) for x in
+                      db.query(PWPayLine).filter(PWPayLine.week_id == w.id).all()))
+    db.commit()
+    return {"ok": True, "week": _payweek_json(db, w)}
+
+
+@router.post("/api/payweek/{wid}/verify")
+def api_payweek_verify(wid: int, user: Employee = Depends(get_current_user),
+                       db: Session = Depends(get_db)):
+    _guard(db, user); _ensure()
+    cv, _ = _pay_access(db, user)
+    if not cv:
+        raise HTTPException(status_code=403, detail="Verifier access required")
+    w = db.query(PWPayWeek).filter(PWPayWeek.id == wid).first()
+    if not w:
+        raise HTTPException(status_code=404, detail="Run not found")
+    if (w.status or "draft") != "draft":
+        raise HTTPException(status_code=400, detail=f"Run is already {w.status}")
+    if not db.query(PWPayLine).filter(PWPayLine.week_id == w.id).count():
+        raise HTTPException(status_code=400, detail="Nothing to verify — build the run first")
+    w.status = "verified"
+    w.verified_by_id = user.id
+    w.verified_by_name = getattr(user, "name", None) or getattr(user, "email", "") or ""
+    w.verified_at = datetime.utcnow()
+    db.commit()
+    return {"ok": True, "week": _payweek_json(db, w)}
+
+
+def _payweek_email_html(db, w: PWPayWeek) -> str:
+    lines = (db.query(PWPayLine).filter(PWPayLine.week_id == w.id)
+             .order_by(PWPayLine.site_name, PWPayLine.vendor_name).all())
+    rows = []
+    tot_amt = tot_tds = tot_net = 0.0
+    for ln in lines:
+        amt = _num(ln.amount, 0)
+        tds = amt * (ln.tds_pct or 0) / 100.0
+        net = amt - tds
+        tot_amt += amt; tot_tds += tds; tot_net += net
+        rows.append(
+            f"<tr><td style='padding:6px 10px;border:1px solid #ddd'>{ln.site_name or ''}</td>"
+            f"<td style='padding:6px 10px;border:1px solid #ddd'>{ln.vendor_name or ''}</td>"
+            f"<td style='padding:6px 10px;border:1px solid #ddd;text-align:right'>{_r2(ln.mandays)}</td>"
+            f"<td style='padding:6px 10px;border:1px solid #ddd;text-align:right'>{_r2(amt):,.2f}</td>"
+            f"<td style='padding:6px 10px;border:1px solid #ddd;text-align:right'>{ln.tds_pct or 0}%</td>"
+            f"<td style='padding:6px 10px;border:1px solid #ddd;text-align:right'>{_r2(net):,.2f}</td></tr>")
+    body = "".join(rows) or "<tr><td colspan='6' style='padding:8px'>No lines.</td></tr>"
+    mod = (w.module or "peb").upper()
+    return f"""
+    <div style="font-family:Arial,Helvetica,sans-serif;color:#222">
+      <h2 style="margin:0 0 4px">Weekly Wage Payment — {mod}</h2>
+      <p style="margin:0 0 12px;color:#555">
+        Cycle {w.week_start.strftime('%d %b %Y')} (Fri) &ndash; {w.week_end.strftime('%d %b %Y')} (Thu)</p>
+      <p style="margin:0 0 12px">
+        Verified by <b>{w.verified_by_name or '-'}</b>,
+        approved by <b>{w.approved_by_name or '-'}</b>.
+        Please process the net amounts below.</p>
+      <table style="border-collapse:collapse;font-size:13px">
+        <thead><tr style="background:#f3f4f6">
+          <th style="padding:6px 10px;border:1px solid #ddd;text-align:left">Site</th>
+          <th style="padding:6px 10px;border:1px solid #ddd;text-align:left">Contractor</th>
+          <th style="padding:6px 10px;border:1px solid #ddd;text-align:right">Mandays</th>
+          <th style="padding:6px 10px;border:1px solid #ddd;text-align:right">Gross (Rs)</th>
+          <th style="padding:6px 10px;border:1px solid #ddd;text-align:right">TDS</th>
+          <th style="padding:6px 10px;border:1px solid #ddd;text-align:right">Net payable (Rs)</th>
+        </tr></thead>
+        <tbody>{body}</tbody>
+        <tfoot><tr style="background:#f9fafb;font-weight:bold">
+          <td colspan="3" style="padding:6px 10px;border:1px solid #ddd;text-align:right">Total</td>
+          <td style="padding:6px 10px;border:1px solid #ddd;text-align:right">{_r2(tot_amt):,.2f}</td>
+          <td style="padding:6px 10px;border:1px solid #ddd;text-align:right">{_r2(tot_tds):,.2f}</td>
+          <td style="padding:6px 10px;border:1px solid #ddd;text-align:right">{_r2(tot_net):,.2f}</td>
+        </tr></tfoot>
+      </table>
+      <p style="margin:14px 0 0;color:#888;font-size:12px">Sent automatically from the Metfraa Portal.</p>
+    </div>"""
+
+
+@router.post("/api/payweek/{wid}/approve")
+def api_payweek_approve(wid: int, user: Employee = Depends(get_current_user),
+                        db: Session = Depends(get_db)):
+    """Management approval — emails the run to Accounts for payment."""
+    _guard(db, user); _ensure()
+    _, ca = _pay_access(db, user)
+    if not ca:
+        raise HTTPException(status_code=403, detail="Approver access required")
+    w = db.query(PWPayWeek).filter(PWPayWeek.id == wid).first()
+    if not w:
+        raise HTTPException(status_code=404, detail="Run not found")
+    if (w.status or "draft") != "verified":
+        raise HTTPException(status_code=400,
+                            detail="Only a verified run can be approved")
+    w.approved_by_id = user.id
+    w.approved_by_name = getattr(user, "name", None) or getattr(user, "email", "") or ""
+    w.approved_at = datetime.utcnow()
+    subject = (f"Wage Payment ({(w.module or 'peb').upper()}) "
+               f"{w.week_start.strftime('%d %b')}–{w.week_end.strftime('%d %b %Y')} "
+               f"— Rs {_r2(w.total):,.2f}")
+    sent = False
+    try:
+        sent = bool(_email.send_email(ACCOUNTS_EMAIL, subject, _payweek_email_html(db, w)))
+    except Exception as e:
+        log.warning("[payweek] accounts email failed: %s", e)
+    if sent:
+        w.status = "sent"
+        w.sent_at = datetime.utcnow()
+    else:
+        w.status = "approved"   # approved but email didn't go — can resend
+    db.commit()
+    return {"ok": True, "emailed": sent, "accounts_email": ACCOUNTS_EMAIL,
+            "week": _payweek_json(db, w)}
+
+
+@router.post("/api/payweek/{wid}/resend")
+def api_payweek_resend(wid: int, user: Employee = Depends(get_current_user),
+                       db: Session = Depends(get_db)):
+    _guard(db, user); _ensure()
+    _, ca = _pay_access(db, user)
+    if not ca:
+        raise HTTPException(status_code=403, detail="Approver access required")
+    w = db.query(PWPayWeek).filter(PWPayWeek.id == wid).first()
+    if not w or (w.status or "") not in ("approved", "sent"):
+        raise HTTPException(status_code=400, detail="Run is not approved yet")
+    subject = (f"Wage Payment ({(w.module or 'peb').upper()}) "
+               f"{w.week_start.strftime('%d %b')}–{w.week_end.strftime('%d %b %Y')} "
+               f"— Rs {_r2(w.total):,.2f}")
+    sent = False
+    try:
+        sent = bool(_email.send_email(ACCOUNTS_EMAIL, subject, _payweek_email_html(db, w)))
+    except Exception as e:
+        log.warning("[payweek] accounts resend failed: %s", e)
+    if sent:
+        w.status = "sent"; w.sent_at = datetime.utcnow(); db.commit()
+    return {"ok": True, "emailed": sent, "week": _payweek_json(db, w)}
+
+
+@router.post("/api/payweek/{wid}/reopen")
+def api_payweek_reopen(wid: int, user: Employee = Depends(get_current_user),
+                       db: Session = Depends(get_db)):
+    """Send an approved/verified run back to draft. Approver or superadmin."""
+    _guard(db, user); _ensure()
+    _, ca = _pay_access(db, user)
+    if not (ca or get_access(db, user).superadmin):
+        raise HTTPException(status_code=403, detail="Approver access required to reopen")
+    w = db.query(PWPayWeek).filter(PWPayWeek.id == wid).first()
+    if not w:
+        raise HTTPException(status_code=404, detail="Run not found")
+    w.status = "draft"
+    w.verified_by_id = w.approved_by_id = None
+    w.verified_by_name = w.approved_by_name = None
+    w.verified_at = w.approved_at = w.sent_at = None
+    db.commit()
+    return {"ok": True, "week": _payweek_json(db, w)}
