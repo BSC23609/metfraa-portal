@@ -2142,11 +2142,15 @@ class PWAttn(Base):
     vendor_id = Column(Integer, ForeignKey("pw_vendors.id"), index=True, nullable=True)
     adate = Column(Date, index=True, nullable=False)
     module = Column(String(10), default="peb")        # civil | peb
-    counts_json = Column(Text)                         # {category: count}
-    manpower = Column(Float, default=0)                # for lump-mode contractors
+    counts_json = Column(Text)                         # {category: count} (optional split)
+    manpower = Column(Float, default=0)                # head count that day (NMR)
+    in_time = Column(String(20))                       # start time (free text, e.g. 8:00)
+    out_time = Column(String(20))                      # end time
+    hrs_per_head = Column(Float, default=8)
+    total_hrs = Column(Float, default=0)               # manpower * hrs_per_head (auto if blank)
     ot_hours = Column(Float, default=0)
     photo_path = Column(String(400))                   # OneDrive path
-    note = Column(String(300))
+    note = Column(Text)                                # remark / activities (long, NMR-style)
     submitted_by_id = Column(Integer, index=True)      # Employee.id
     submitted_by_name = Column(String(160))
     submitted_at = Column(DateTime, default=datetime.utcnow)

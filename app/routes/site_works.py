@@ -2585,6 +2585,9 @@ def _attn_json(a: PWAttn, vendors=None) -> dict:
             "vendor": (vendors or {}).get(a.vendor_id, "") if a.vendor_id else "",
             "adate": a.adate.isoformat(), "module": a.module or "peb",
             "counts": _jload(a.counts_json, {}), "manpower": a.manpower or 0,
+            "in_time": a.in_time or "", "out_time": a.out_time or "",
+            "hrs_per_head": (a.hrs_per_head if a.hrs_per_head is not None else 8),
+            "total_hrs": a.total_hrs or 0,
             "ot_hours": a.ot_hours or 0, "note": a.note or "",
             "has_photo": bool(a.photo_path),
             "by": a.submitted_by_name or "", "at": a.submitted_at.isoformat() if a.submitted_at else "",
@@ -2621,6 +2624,8 @@ async def api_attn_save(
         site_id: int = Form(...), adate: str = Form(...), module: str = Form("peb"),
         vendor_id: int = Form(0), counts: str = Form("{}"), manpower: float = Form(0),
         ot_hours: float = Form(0), note: str = Form(""), attn_id: int = Form(0),
+        in_time: str = Form(""), out_time: str = Form(""),
+        hrs_per_head: float = Form(8), total_hrs: float = Form(0),
         photo: UploadFile = File(None),
         user: Employee = Depends(get_current_user), db: Session = Depends(get_db)):
     _guard(db, user); _ensure()
@@ -2633,7 +2638,10 @@ async def api_attn_save(
         counts_obj = {k: _num(v, 0) for k, v in (_json.loads(counts) or {}).items() if _num(v, 0)}
     except Exception:
         counts_obj = {}
-    total = sum(counts_obj.values()) + _num(manpower, 0)
+    mp = _num(manpower, 0)
+    # head count = the manpower field, or the category split if that's how it was entered
+    head = mp if mp > 0 else sum(counts_obj.values())
+    total = sum(counts_obj.values()) + mp
     existing = None
     if attn_id:
         existing = db.query(PWAttn).filter(PWAttn.id == int(attn_id)).first()
@@ -2646,14 +2654,19 @@ async def api_attn_save(
     if not existing and not photo_bytes:
         raise HTTPException(status_code=400, detail="A site photo is required")
     if total <= 0:
-        raise HTTPException(status_code=400, detail="Enter at least one head count")
+        raise HTTPException(status_code=400, detail="Enter the head count (manpower) or a category split")
     rec = existing or PWAttn(site_id=int(site_id), vendor_id=vid, adate=d, module=module)
     if not existing:
         db.add(rec)
     rec.counts_json = _json.dumps(counts_obj)
-    rec.manpower = _num(manpower, 0)
+    rec.manpower = mp
+    rec.in_time = (in_time or "").strip()[:20]
+    rec.out_time = (out_time or "").strip()[:20]
+    rec.hrs_per_head = _num(hrs_per_head, 8)
+    th = _num(total_hrs, 0)
+    rec.total_hrs = th if th > 0 else _r2(head * _num(hrs_per_head, 8))
     rec.ot_hours = _num(ot_hours, 0)
-    rec.note = (note or "").strip()[:300]
+    rec.note = (note or "").strip()
     rec.submitted_by_id = user.id
     rec.submitted_by_name = getattr(user, "name", None) or getattr(user, "email", "") or ""
     # upload photo if provided
@@ -2780,7 +2793,10 @@ def api_manpower_migrate(module: str = "peb",
             continue
         db.add(PWAttn(site_id=m.site_id, vendor_id=m.vendor_id, adate=m.mdate,
                       module=module, counts_json="{}", manpower=m.manpower or 0,
-                      ot_hours=0, photo_path=None, note=(m.remark or "")[:300],
+                      in_time=m.in_time, out_time=m.out_time,
+                      hrs_per_head=(m.hrs_per_head if m.hrs_per_head is not None else 8),
+                      total_hrs=(m.total_hrs or ((m.manpower or 0) * (m.hrs_per_head or 8))),
+                      ot_hours=0, photo_path=None, note=(m.remark or ""),
                       submitted_by_name="(recovered from manpower log)",
                       status="submitted"))
         moved += 1
@@ -2879,7 +2895,7 @@ def _build_payweek_lines(db, w: PWPayWeek):
             computed = amt
             detail.append({"category": f"Lump ({minfo.get('unit') or 'manpower'})",
                            "mandays": mp, "rate": rate, "amount": amt})
-        else:
+        elif g["cats"]:
             for cat, md in sorted(g["cats"].items()):
                 md = _r2(md)
                 if md <= 0:
@@ -2889,6 +2905,19 @@ def _build_payweek_lines(db, w: PWPayWeek):
                 mandays += md
                 computed += amt
                 detail.append({"category": cat, "mandays": md, "rate": rate, "amount": amt})
+        else:
+            # plain head count (no category split): use the contractor's single
+            # rate row if there's exactly one, else leave the amount for manual entry
+            md = _r2(g["manpower"])
+            if len(rate_rows) == 1:
+                cat = next(iter(rate_rows))
+                rate = _num(rate_rows[cat], 0)
+            else:
+                cat, rate = "Head count", 0
+            amt = _r2(md * rate)
+            mandays = md
+            computed = amt
+            detail.append({"category": cat, "mandays": md, "rate": rate, "amount": amt})
         computed = _r2(computed)
         v = vendor_rows.get(vid)
         tds = (v.tds_pct if (v and v.tds_pct is not None) else 1)
