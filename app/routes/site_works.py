@@ -2704,6 +2704,51 @@ def api_attn_delete(aid: int, user: Employee = Depends(get_current_user),
     return {"ok": True}
 
 
+@router.get("/api/diag")
+def api_diag(user: Employee = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Read-only snapshot of what's actually in the wage/attendance tables —
+    to locate 'missing' data without guessing. No writes."""
+    _guard(db, user); _ensure()
+    from sqlalchemy import func
+    sites = {s.id: s.name for s in db.query(PWSite).all()}
+
+    def cnt(model):
+        return db.query(func.count()).select_from(model).scalar()
+
+    attn_by_module = {}
+    for mod, c in db.query(PWAttn.module, func.count()).group_by(PWAttn.module).all():
+        attn_by_module[mod or "(none)"] = c
+    attn_by_site = {}
+    for sid, c in db.query(PWAttn.site_id, func.count()).group_by(PWAttn.site_id).all():
+        attn_by_site[sites.get(sid, f"id={sid}")] = c
+    sv_by_site = {}
+    for sid, c in db.query(PWSiteVendor.site_id, func.count()).group_by(PWSiteVendor.site_id).all():
+        sv_by_site[sites.get(sid, f"id={sid}")] = c
+    rate_by_site = {}
+    for sid, c in db.query(PWVendorRate.site_id, func.count()).group_by(PWVendorRate.site_id).all():
+        rate_by_site[sites.get(sid, f"id={sid}")] = c
+    recent = [{"id": a.id, "site": sites.get(a.site_id, f"id={a.site_id}"),
+               "vendor_id": a.vendor_id, "date": a.adate.isoformat(),
+               "module": a.module, "by": a.submitted_by_name or "",
+               "at": a.submitted_at.isoformat() if a.submitted_at else ""}
+              for a in db.query(PWAttn).order_by(PWAttn.id.desc()).limit(20)]
+    return {
+        "sites": sites,
+        "totals": {
+            "pw_vendors": cnt(PWVendor),
+            "pw_site_vendors": cnt(PWSiteVendor),
+            "pw_vendor_rates": cnt(PWVendorRate),
+            "pw_attn": cnt(PWAttn),
+            "pw_manpower": cnt(PWManpower),
+        },
+        "attn_by_module": attn_by_module,
+        "attn_by_site": attn_by_site,
+        "site_vendors_by_site": sv_by_site,
+        "vendor_rates_by_site": rate_by_site,
+        "recent_attn": recent,
+    }
+
+
 # ==================================================================
 # Weekly wage run  (Friday -> Thursday)  +  verify / approve chain
 # ==================================================================
