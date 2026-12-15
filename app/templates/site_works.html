@@ -1103,6 +1103,67 @@
     </div>
   </div>
 
+  <!-- ============ RATES (site x contractor x category) ============ -->
+  <div x-show="tab === 'rates'">
+    <div class="flex flex-wrap items-center gap-3 mb-5">
+      <select x-model.number="rgSite" @change="loadRatesGrid()" class="rounded-lg border-metfraa-gray-300 text-sm font-semibold">
+        <option value="0">— Select a site —</option>
+        <template x-for="s in sites" :key="s.id"><option :value="s.id" x-text="s.name"></option></template>
+      </select>
+      <div class="flex-1"></div>
+      <template x-if="rgSite && canEdit">
+        <div class="flex items-center gap-2">
+          <select x-model.number="rgAddVendor" class="rounded-lg border-metfraa-gray-300 text-sm">
+            <option value="0">+ Add contractor…</option>
+            <template x-for="v in rgAllVendors" :key="v.id"><option :value="v.id" x-text="v.name"></option></template>
+          </select>
+          <button @click="rgAdd()" class="px-3 py-2 rounded-lg border border-metfraa-gray-300 text-sm font-semibold">Add</button>
+          <button @click="saveRatesGrid()" :disabled="rgSaving" class="px-3 py-2 rounded-lg bg-metfraa-blue text-white text-sm font-bold">Save rates</button>
+        </div>
+      </template>
+    </div>
+    <p class="text-xs text-metfraa-gray-500 mb-4">Per-contractor daily wage rate by category for this site. For contractors paid on a measured/lump basis (e.g. ₹8.4/kg, ₹1700/sqm), switch the row to <b>Lump</b> and enter the rate + unit — their attendance is then counted as plain manpower.</p>
+
+    <template x-if="!rgSite"><p class="text-sm text-metfraa-gray-500">Select a site to set its contractor rates.</p></template>
+    <template x-if="rgSite && !rgRows.length"><p class="text-sm text-metfraa-gray-500">No contractors on this site yet. Add one above (create them first in <b>Contractors &amp; Vendors</b>).</p></template>
+
+    <div x-show="rgSite && rgRows.length" class="overflow-x-auto bg-white rounded-xl border border-metfraa-gray-200">
+      <table class="w-full text-xs">
+        <thead class="bg-metfraa-gray-50 text-metfraa-gray-500">
+          <tr class="text-left">
+            <th class="px-2 py-2 font-semibold sticky left-0 bg-metfraa-gray-50">Contractor</th>
+            <th class="px-2 py-2 font-semibold">Mode</th>
+            <template x-for="c in rgCats" :key="c"><th class="px-2 py-2 font-semibold text-right" x-text="c"></th></template>
+            <th class="px-2 py-2 font-semibold">Lump (rate / unit)</th><th></th>
+          </tr>
+        </thead>
+        <tbody>
+          <template x-for="row in rgRows" :key="row.vendor_id">
+            <tr class="border-t border-metfraa-gray-100">
+              <td class="px-2 py-1.5 font-semibold text-metfraa-ink sticky left-0 bg-white" x-text="row.vendor"></td>
+              <td class="px-2 py-1.5"><select x-model="row.mode" :disabled="!canEdit" class="rounded border-metfraa-gray-300 text-xs"><option value="category">Category</option><option value="lump">Lump</option></select></td>
+              <template x-for="c in rgCats" :key="c">
+                <td class="px-2 py-1.5 text-right">
+                  <input x-show="row.mode==='category'" type="number" step="1" :value="rgCell(row,c)" @input="rgSetCell(row,c,$event.target.value)" :disabled="!canEdit" class="w-16 rounded border-metfraa-gray-300 text-xs text-right">
+                  <span x-show="row.mode!=='category'" class="text-metfraa-gray-300">—</span>
+                </td>
+              </template>
+              <td class="px-2 py-1.5">
+                <div x-show="row.mode==='lump'" class="flex items-center gap-1">
+                  <input type="number" step="0.01" x-model.number="row.lump_rate" :disabled="!canEdit" placeholder="rate" class="w-20 rounded border-metfraa-gray-300 text-xs text-right">
+                  <span class="text-metfraa-gray-400">/</span>
+                  <input x-model="row.lump_unit" :disabled="!canEdit" placeholder="Kg" class="w-14 rounded border-metfraa-gray-300 text-xs">
+                </div>
+                <span x-show="row.mode!=='lump'" class="text-metfraa-gray-300">—</span>
+              </td>
+              <td class="px-2 py-1.5 text-right"><template x-if="canEdit"><button @click="rgRemove(row)" class="text-red-600 font-bold">✕</button></template></td>
+            </tr>
+          </template>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
   <!-- ============ ATTENDANCE (daily manpower log) ============ -->
   <div x-show="tab === 'attn'">
     <div class="flex flex-wrap items-center gap-3 mb-5">
@@ -1560,7 +1621,7 @@ function siteWorks(){
     backToLanding(){ this.view='landing'; this.tab=''; },
     backOut(){ if(this.wagesOnly){ window.location.href='/'; } else { this.backToLanding(); } },
     mgmtTabs:[{id:'board',label:'Site board'},{id:'mob',label:'Mobilisation'},{id:'daily',label:'Daily report'},{id:'labreg',label:'Labour register'},{id:'meas',label:'Measurements'},{id:'jmr',label:'JMR'},{id:'bills',label:'RA Bills'},{id:'boq',label:'BOQ & Rates'},{id:'sites',label:'Sites'},{id:'setup',label:'Setup'}],
-    wageTabs:[{id:'payrun',label:'Weekly Payment'},{id:'bills',label:'Bills'},{id:'attn',label:'Attendance'},{id:'outstanding',label:'Outstanding'},{id:'vendors',label:'Contractors & Vendors'},{id:'setup',label:'Setup'}],
+    wageTabs:[{id:'payrun',label:'Weekly Payment'},{id:'bills',label:'Bills'},{id:'attn',label:'Attendance'},{id:'outstanding',label:'Outstanding'},{id:'vendors',label:'Contractors & Vendors'},{id:'rates',label:'Rates'},{id:'setup',label:'Setup'}],
     get tabs(){ return this.mode==='wages' ? this.wageTabs : this.mgmtTabs; },
     setMode(m){ this.mode=m; this.tab = (m==='wages' ? 'payrun' : 'board'); },
     tab:'', sites:[], canEdit:false, showClosed:false,
@@ -1581,6 +1642,7 @@ function siteWorks(){
     prWeek:'', prRows:[], prTotals:{recommended:0,approved:0,balance:0}, prRuns:[], prSaving:false,
     osList:[],
     mpSite:0, mpVendor:0, mpMonth:'', mpRows:[], mpTotals:{days:0,mandays:0,hours:0}, mpForm:{},
+    rgSite:0, rgCats:[], rgRows:[], rgAllVendors:[], rgAddVendor:0, rgSaving:false,
     vtypeLabel(t){ const m=Object.fromEntries(this.vendorTypes); return m[t]||t; },
     get cbGross(){ let s=0; (this.cbForm.lines||[]).forEach(l=>{ s+=(Number(l.qty)||0)*(Number(l.rate)||0); }); return Math.round(s*100)/100; },
     get cbTds(){ return Math.round(this.cbGross*(Number(this.cbForm.tds_pct)||0))/100; },
@@ -1643,6 +1705,7 @@ function siteWorks(){
       if(v==='payrun'){ if(!this.prWeek) this.prWeek=this.today(); this.loadPayRun(); this.loadPrHistory(); return; }
       if(v==='outstanding'){ this.loadOutstanding(); return; }
       if(v==='attn'){ if(!this.mpMonth) this.mpMonth=this.today().slice(0,7); if(!this.vendorsList.length) this.loadVendors(); this.loadManpower(); return; }
+      if(v==='rates'){ this.loadRatesGrid(); return; }
       if(v==='board'){ if(!this.boardSite){ const s=this.sites.find(x=>x.status!=='closed')||this.sites[0]; if(s) this.boardSite=s.id; } this.loadBoard(); return; }
       if(v==='labreg'){ if(!this.labregSite){ const s=this.sites.find(x=>x.status!=='closed')||this.sites[0]; if(s) this.labregSite=s.id; } this.loadLabReg(); return; }
       if(v==='allsites'){ if(!this.allDate) this.allDate=this.today(); this.loadAllSites(); return; }
@@ -1899,6 +1962,36 @@ function siteWorks(){
       this.osList=(await r.json()).bills;
     },
     get osTotal(){ return this.osList.reduce((t,b)=>t+(Number(b.balance)||0),0); },
+    // rate masters (site x contractor x category)
+    async loadRatesGrid(){
+      const q = this.rgSite ? ('?site='+this.rgSite) : '';
+      const r=await fetch('/projects/api/rates-grid'+q); if(!r.ok) return;
+      const d=await r.json(); this.rgCats=d.categories; this.rgRows=d.rows; this.rgAllVendors=d.all_vendors; this.canEdit=d.can_edit;
+      this.rgRows.forEach(row=>{ row.rates=row.rates||{}; });
+    },
+    rgCell(row,cat){ return row.rates[cat]!=null?row.rates[cat]:''; },
+    rgSetCell(row,cat,val){ row.rates[cat]=(val===''?0:Number(val)); },
+    rgAdd(){
+      if(!this.rgAddVendor) return;
+      if(this.rgRows.find(r=>r.vendor_id===this.rgAddVendor)){ this.say('Already added','error'); return; }
+      const v=this.rgAllVendors.find(x=>x.id===this.rgAddVendor);
+      this.rgRows.push({vendor_id:this.rgAddVendor,vendor:v?v.name:'',mode:'category',lump_unit:'',lump_rate:null,active:true,rates:{}});
+      this.rgAddVendor=0;
+    },
+    async rgRemove(row){
+      if(!confirm('Remove '+row.vendor+' from this site?')) return;
+      if(this.rgSite){ await fetch('/projects/api/rates-grid/'+this.rgSite+'/'+row.vendor_id,{method:'DELETE'}); }
+      this.rgRows=this.rgRows.filter(r=>r.vendor_id!==row.vendor_id);
+    },
+    async saveRatesGrid(){
+      if(!this.rgSite){ this.say('Select a site','error'); return; }
+      this.rgSaving=true;
+      try{
+        const r=await fetch('/projects/api/rates-grid',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({site_id:this.rgSite,rows:this.rgRows})});
+        if(!r.ok){ const d=await r.json().catch(()=>({})); this.say(d.detail||'Failed','error'); return; }
+        await this.loadRatesGrid(); this.say('Rates saved');
+      } finally { this.rgSaving=false; }
+    },
     // attendance / manpower log
     newMpForm(){ return {mdate:this.today(),manpower:null,in_time:'9am',out_time:'6pm',hrs_per_head:8,remark:''}; },
     async loadManpower(){

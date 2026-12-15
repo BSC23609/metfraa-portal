@@ -2098,3 +2098,32 @@ class PWManpower(Base):
     total_hrs = Column(Float, default=0)      # manpower * hrs_per_head (auto if blank)
     remark = Column(String(200))
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+
+class PWSiteVendor(Base):
+    """A contractor assigned to a site, with how they're rated there:
+    'category' (per-trade rate rows in pw_vendor_rates) or 'lump' (a single
+    measured/unit rate, e.g. Rs 8.4/kg — counted as plain manpower)."""
+    __tablename__ = "pw_site_vendors"
+    __table_args__ = (UniqueConstraint("site_id", "vendor_id", name="uq_pw_site_vendor"),)
+    id = Column(Integer, primary_key=True)
+    site_id = Column(Integer, ForeignKey("pw_sites.id"), index=True, nullable=False)
+    vendor_id = Column(Integer, ForeignKey("pw_vendors.id"), index=True, nullable=False)
+    mode = Column(String(20), default="category")   # category / lump
+    lump_unit = Column(String(20))                   # Kg, Sqm, MT, Nos …
+    lump_rate = Column(Float, default=0)
+    active = Column(Boolean, default=True, nullable=False)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+
+class PWVendorRate(Base):
+    """Per-category daily wage rate for a contractor at a site."""
+    __tablename__ = "pw_vendor_rates"
+    __table_args__ = (UniqueConstraint("site_id", "vendor_id", "category",
+                                       name="uq_pw_vendor_rate"),)
+    id = Column(Integer, primary_key=True)
+    site_id = Column(Integer, ForeignKey("pw_sites.id"), index=True, nullable=False)
+    vendor_id = Column(Integer, ForeignKey("pw_vendors.id"), index=True, nullable=False)
+    category = Column(String(60), nullable=False)
+    rate = Column(Float, default=0)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)

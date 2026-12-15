@@ -20,7 +20,7 @@ from datetime import date as _date
 from ..models import (Employee, PWSite, PWBoqItem, PWJmr, PWMeasurement,
                       PWBill, PWBillLine, PWGang, PWWorker, PWAttendance,
                       PWAdvance, PWPayRun, PWConfig, PWDpr, PWChk,
-                      PWVendor, PWConBill, PWPayApproval, PWManpower)
+                      PWVendor, PWConBill, PWPayApproval, PWManpower, PWSiteVendor, PWVendorRate)
 
 router = APIRouter(prefix="/projects", tags=["site-works"])
 log = logging.getLogger("site_works")
@@ -36,7 +36,7 @@ def _ensure():
         return
     for m in (PWSite, PWBoqItem, PWJmr, PWMeasurement, PWBill, PWBillLine,
               PWGang, PWWorker, PWAttendance, PWAdvance, PWPayRun,
-              PWConfig, PWDpr, PWChk, PWVendor, PWConBill, PWPayApproval, PWManpower):
+              PWConfig, PWDpr, PWChk, PWVendor, PWConBill, PWPayApproval, PWManpower, PWSiteVendor, PWVendorRate):
         try:
             m.__table__.create(bind=engine, checkfirst=True)
         except Exception as e:  # pragma: no cover
@@ -2435,4 +2435,97 @@ def api_manpower_delete(mid: int, user: Employee = Depends(get_current_user),
     m = db.query(PWManpower).filter(PWManpower.id == mid).first()
     if m:
         db.delete(m); db.commit()
+    return {"ok": True}
+
+
+# ==================================================================== #
+#  RATE MASTERS — per site x contractor x category (or lump/measured)  #
+# ==================================================================== #
+
+@router.get("/api/rates-grid")
+def api_rates_grid(site: int | None = None, user: Employee = Depends(get_current_user),
+                   db: Session = Depends(get_db)):
+    """Contractors assigned to a site with their per-category rates (or lump)."""
+    _guard(db, user); _ensure()
+    cats = _cfg_trades(db)
+    vendors = {v.id: v for v in db.query(PWVendor).order_by(PWVendor.name).all()}
+    rows = []
+    if site:
+        svs = db.query(PWSiteVendor).filter(PWSiteVendor.site_id == site).all()
+        rate_map = {}
+        for r in db.query(PWVendorRate).filter(PWVendorRate.site_id == site).all():
+            rate_map.setdefault(r.vendor_id, {})[r.category] = r.rate or 0
+        for sv in svs:
+            v = vendors.get(sv.vendor_id)
+            if not v:
+                continue
+            rows.append({"vendor_id": sv.vendor_id, "vendor": v.name,
+                         "mode": sv.mode or "category",
+                         "lump_unit": sv.lump_unit or "", "lump_rate": sv.lump_rate or 0,
+                         "active": bool(sv.active),
+                         "rates": rate_map.get(sv.vendor_id, {})})
+        rows.sort(key=lambda x: x["vendor"].lower())
+    return {"categories": cats, "rows": rows,
+            "all_vendors": [{"id": v.id, "name": v.name} for v in vendors.values()],
+            "can_edit": _can_edit(db, user)}
+
+
+@router.post("/api/rates-grid")
+async def api_rates_grid_save(request: Request, user: Employee = Depends(get_current_user),
+                              db: Session = Depends(get_db)):
+    _guard(db, user); _ensure()
+    if not _can_edit(db, user):
+        raise HTTPException(status_code=403, detail="Read-only access")
+    b = await request.json()
+    sid = b.get("site_id")
+    if not sid:
+        raise HTTPException(status_code=400, detail="Site is required")
+    sid = int(sid)
+    cats = set(_cfg_trades(db))
+    for r in (b.get("rows") or []):
+        vid = r.get("vendor_id")
+        if not vid:
+            continue
+        vid = int(vid)
+        sv = db.query(PWSiteVendor).filter(PWSiteVendor.site_id == sid,
+                                           PWSiteVendor.vendor_id == vid).first()
+        if not sv:
+            sv = PWSiteVendor(site_id=sid, vendor_id=vid)
+            db.add(sv)
+        sv.mode = r.get("mode") if r.get("mode") in ("category", "lump") else "category"
+        sv.lump_unit = (r.get("lump_unit") or "").strip()[:20]
+        sv.lump_rate = _num(r.get("lump_rate"), 0)
+        sv.active = bool(r.get("active", True))
+        # category rates
+        existing = {x.category: x for x in db.query(PWVendorRate).filter(
+            PWVendorRate.site_id == sid, PWVendorRate.vendor_id == vid).all()}
+        for cat, val in (r.get("rates") or {}).items():
+            if cat not in cats:
+                continue
+            rate = _num(val, 0)
+            rec = existing.get(cat)
+            if rate <= 0:
+                if rec:
+                    db.delete(rec)
+                continue
+            if not rec:
+                rec = PWVendorRate(site_id=sid, vendor_id=vid, category=cat)
+                db.add(rec)
+            rec.rate = rate
+    db.commit()
+    return {"ok": True}
+
+
+@router.delete("/api/rates-grid/{sid}/{vid}")
+def api_rates_grid_remove(sid: int, vid: int, user: Employee = Depends(get_current_user),
+                          db: Session = Depends(get_db)):
+    """Unassign a contractor from a site (removes its rates)."""
+    _guard(db, user); _ensure()
+    if not _can_edit(db, user):
+        raise HTTPException(status_code=403, detail="Read-only access")
+    db.query(PWVendorRate).filter(PWVendorRate.site_id == sid,
+                                  PWVendorRate.vendor_id == vid).delete()
+    db.query(PWSiteVendor).filter(PWSiteVendor.site_id == sid,
+                                  PWSiteVendor.vendor_id == vid).delete()
+    db.commit()
     return {"ok": True}
