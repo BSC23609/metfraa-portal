@@ -2711,9 +2711,16 @@ def api_diag(user: Employee = Depends(get_current_user), db: Session = Depends(g
     _guard(db, user); _ensure()
     from sqlalchemy import func
     sites = {s.id: s.name for s in db.query(PWSite).all()}
+    vmap = {v.id: v.name for v in db.query(PWVendor).all()}
 
     def cnt(model):
         return db.query(func.count()).select_from(model).scalar()
+
+    manpower_rows = [{"id": m.id, "site": sites.get(m.site_id, f"id={m.site_id}"),
+                      "vendor": (vmap.get(m.vendor_id, f"id={m.vendor_id}") if m.vendor_id else ""),
+                      "date": m.mdate.isoformat(), "head_count": m.manpower or 0,
+                      "remark": m.remark or ""}
+                     for m in db.query(PWManpower).order_by(PWManpower.mdate, PWManpower.id).all()]
 
     attn_by_module = {}
     for mod, c in db.query(PWAttn.module, func.count()).group_by(PWAttn.module).all():
@@ -2746,7 +2753,42 @@ def api_diag(user: Employee = Depends(get_current_user), db: Session = Depends(g
         "site_vendors_by_site": sv_by_site,
         "vendor_rates_by_site": rate_by_site,
         "recent_attn": recent,
+        "manpower_rows": manpower_rows,
     }
+
+
+@router.get("/api/manpower/migrate")
+def api_manpower_migrate(module: str = "peb",
+                         user: Employee = Depends(get_current_user), db: Session = Depends(get_db)):
+    """One-time recovery: copy the old pw_manpower head-count rows into the new
+    pw_attn model so they appear in the Attendance tab. Idempotent — a row
+    already present (same site+vendor+date) is skipped. The head count lands in
+    the 'manpower' field; add category splits afterwards by editing each row."""
+    _guard(db, user); _ensure()
+    if not _can_edit(db, user):
+        raise HTTPException(status_code=403, detail="Read-only access")
+    moved = 0
+    skipped = 0
+    details = []
+    sites = {s.id: s.name for s in db.query(PWSite).all()}
+    for m in db.query(PWManpower).order_by(PWManpower.mdate, PWManpower.id).all():
+        exists = db.query(PWAttn).filter(
+            PWAttn.site_id == m.site_id, PWAttn.vendor_id == m.vendor_id,
+            PWAttn.adate == m.mdate).first()
+        if exists:
+            skipped += 1
+            continue
+        db.add(PWAttn(site_id=m.site_id, vendor_id=m.vendor_id, adate=m.mdate,
+                      module=module, counts_json="{}", manpower=m.manpower or 0,
+                      ot_hours=0, photo_path=None, note=(m.remark or "")[:300],
+                      submitted_by_name="(recovered from manpower log)",
+                      status="submitted"))
+        moved += 1
+        details.append({"site": sites.get(m.site_id, m.site_id),
+                        "date": m.mdate.isoformat(), "head_count": m.manpower or 0})
+    db.commit()
+    return {"ok": True, "migrated": moved, "skipped": skipped,
+            "module": module, "rows": details}
 
 
 # ==================================================================
