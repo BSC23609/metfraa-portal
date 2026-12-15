@@ -1302,55 +1302,114 @@
 
   <!-- ============ WEEKLY PAYMENT (contractor-bill) ============ -->
   <div x-show="tab === 'payrun'">
-    <div class="flex flex-wrap items-center gap-3 mb-5">
+    <!-- Week selector + cycle label -->
+    <div class="flex flex-wrap items-center gap-3 mb-4">
       <div class="flex items-center gap-2">
-        <button @click="shiftPrWeek(-1)" class="px-2 py-1.5 rounded-lg border border-metfraa-gray-300 text-sm">‹</button>
-        <input type="date" x-model="prWeek" @change="loadPayRun()" class="rounded-lg border-metfraa-gray-300 text-sm">
-        <button @click="shiftPrWeek(1)" class="px-2 py-1.5 rounded-lg border border-metfraa-gray-300 text-sm">›</button>
+        <button @click="pwShift(-1)" class="px-2 py-1.5 rounded-lg border border-metfraa-gray-300 text-sm">‹</button>
+        <input type="date" x-model="pwPick" @change="loadPayWeek()" class="rounded-lg border-metfraa-gray-300 text-sm">
+        <button @click="pwShift(1)" class="px-2 py-1.5 rounded-lg border border-metfraa-gray-300 text-sm">›</button>
       </div>
-      <span class="text-sm text-metfraa-gray-500">Approved this week: <b class="text-metfraa-ink" x-text="fmt(prApprovedTotal)"></b></span>
+      <div class="text-sm text-metfraa-gray-600" x-show="pw.week_start">
+        Cycle <b class="text-metfraa-ink" x-text="pwCycleLabel()"></b>
+        <span class="text-metfraa-gray-400">(Fri → Thu)</span>
+      </div>
+      <template x-if="pw.week && pw.week.status">
+        <span class="px-2 py-0.5 rounded-full text-xs font-bold"
+              :class="pwStatusClass(pw.week.status)" x-text="pwStatusLabel(pw.week.status)"></span>
+      </template>
       <div class="flex-1"></div>
-      <template x-if="canEdit && prRows.length"><div class="flex gap-2">
-        <button @click="recoAll()" class="px-3 py-2 rounded-lg border border-metfraa-gray-300 text-sm font-semibold">Approve = recommended</button>
-        <button @click="savePayRun()" :disabled="prSaving" class="px-3 py-2 rounded-lg bg-metfraa-blue text-white text-sm font-bold">Save payment run</button>
-      </div></template>
+      <div class="flex flex-wrap gap-2">
+        <template x-if="canEdit && (!pw.exists || (pw.week && ['draft','verified'].includes(pw.week.status)))">
+          <button @click="buildPayWeek()" :disabled="pwBusy"
+                  class="px-3 py-2 rounded-lg border border-metfraa-gray-300 text-sm font-semibold"
+                  x-text="pw.exists?'↻ Refresh from attendance':'Build this week'"></button>
+        </template>
+        <template x-if="pw.exists && pw.can_verify && pw.week && pw.week.status==='draft'">
+          <button @click="verifyPayWeek()" :disabled="pwBusy"
+                  class="px-3 py-2 rounded-lg bg-amber-500 text-white text-sm font-bold">✔ Verify</button>
+        </template>
+        <template x-if="pw.exists && pw.can_approve && pw.week && pw.week.status==='verified'">
+          <button @click="approvePayWeek()" :disabled="pwBusy"
+                  class="px-3 py-2 rounded-lg bg-emerald-600 text-white text-sm font-bold">✔ Approve &amp; email Accounts</button>
+        </template>
+        <template x-if="pw.exists && pw.can_approve && pw.week && ['approved','sent'].includes(pw.week.status)">
+          <button @click="resendPayWeek()" :disabled="pwBusy"
+                  class="px-3 py-2 rounded-lg border border-metfraa-gray-300 text-sm font-semibold">✉ Resend to Accounts</button>
+        </template>
+        <template x-if="pw.exists && pw.can_approve && pw.week && pw.week.status!=='draft'">
+          <button @click="reopenPayWeek()" :disabled="pwBusy"
+                  class="px-3 py-2 rounded-lg border border-red-200 text-red-600 text-sm font-semibold">↺ Reopen</button>
+        </template>
+      </div>
     </div>
-    <template x-if="!prRows.length"><p class="text-sm text-metfraa-gray-500">No open bills to pay. Add contractor/supplier bills in the <b>Bills</b> tab, then recommend and approve them here each week.</p></template>
 
-    <template x-for="cat in ['labour','machinery','supplier','vendor']" :key="cat">
-      <div x-show="prByCat[cat] && prByCat[cat].length" class="mb-6">
-        <div class="flex items-center justify-between mb-2"><div class="font-bold text-metfraa-ink" x-text="catLabel(cat)"></div><div class="text-sm text-metfraa-gray-500">Approved <b class="text-metfraa-ink" x-text="fmt(prCatApproved(cat))"></b></div></div>
-        <div class="overflow-x-auto bg-white rounded-xl border border-metfraa-gray-200">
+    <!-- status / audit line -->
+    <template x-if="pw.week && (pw.week.verified_by || pw.week.approved_by)">
+      <p class="text-xs text-metfraa-gray-500 mb-3">
+        <template x-if="pw.week.verified_by"><span>Verified by <b x-text="pw.week.verified_by"></b> <span x-text="pwWhen(pw.week.verified_at)"></span>. </span></template>
+        <template x-if="pw.week.approved_by"><span>Approved by <b x-text="pw.week.approved_by"></b> <span x-text="pwWhen(pw.week.approved_at)"></span>. </span></template>
+        <template x-if="pw.week.sent_at"><span>Emailed to <b x-text="pw.accounts_email"></b> <span x-text="pwWhen(pw.week.sent_at)"></span>.</span></template>
+      </p>
+    </template>
+
+    <!-- not built yet -->
+    <template x-if="!pw.exists">
+      <p class="text-sm text-metfraa-gray-500">
+        No run built for this week yet.
+        <span x-show="canEdit">Click <b>Build this week</b> to compute payable amounts from the site attendance (Fri → Thu) × contractor rates.</span>
+        <span x-show="!canEdit">A Project-Ops admin builds the weekly run from attendance.</span>
+      </p>
+    </template>
+
+    <!-- lines -->
+    <template x-if="pw.exists && pw.week">
+      <div>
+        <template x-if="!pw.week.lines.length"><p class="text-sm text-metfraa-gray-500">No attendance found for this cycle. Site engineers enter attendance in the <b>Attendance</b> tab; refresh once it's in.</p></template>
+        <div x-show="pw.week.lines.length" class="overflow-x-auto bg-white rounded-xl border border-metfraa-gray-200">
           <table class="w-full text-xs">
             <thead class="bg-metfraa-gray-50 text-metfraa-gray-500"><tr class="text-left">
-              <th class="px-2 py-2 font-semibold">Site</th><th class="px-2 py-2 font-semibold">Vendor</th><th class="px-2 py-2 font-semibold">Bill no</th>
-              <th class="px-2 py-2 font-semibold text-right">Bill value</th><th class="px-2 py-2 font-semibold text-right">Paid</th><th class="px-2 py-2 font-semibold text-right">Balance</th>
-              <th class="px-2 py-2 font-semibold text-right">Recommended</th><th class="px-2 py-2 font-semibold text-right">Approved</th><th class="px-2 py-2 font-semibold">Reason</th></tr></thead>
+              <th class="px-2 py-2 font-semibold">Site</th>
+              <th class="px-2 py-2 font-semibold">Contractor</th>
+              <th class="px-2 py-2 font-semibold">Breakdown (mandays × rate)</th>
+              <th class="px-2 py-2 font-semibold text-right">Mandays</th>
+              <th class="px-2 py-2 font-semibold text-right">Computed</th>
+              <th class="px-2 py-2 font-semibold text-right">Payable</th>
+              <th class="px-2 py-2 font-semibold text-right">TDS</th>
+              <th class="px-2 py-2 font-semibold text-right">Net</th>
+              <th class="px-2 py-2 font-semibold">Note</th>
+            </tr></thead>
             <tbody>
-              <template x-for="r in prByCat[cat]" :key="r.bill_id">
-                <tr class="border-t border-metfraa-gray-100">
-                  <td class="px-2 py-1.5" x-text="r.site"></td><td class="px-2 py-1.5 font-semibold text-metfraa-ink" x-text="r.vendor"></td><td class="px-2 py-1.5 text-metfraa-gray-500" x-text="r.bill_no||'—'"></td>
-                  <td class="px-2 py-1.5 text-right" x-text="fmt(r.bill_value)"></td><td class="px-2 py-1.5 text-right text-metfraa-gray-500" x-text="r.paid?fmt(r.paid):'—'"></td><td class="px-2 py-1.5 text-right font-semibold" x-text="fmt(r.balance)"></td>
-                  <td class="px-2 py-1.5 text-right"><input type="number" step="1" x-model.number="r.recommended" :disabled="!canEdit" class="w-24 rounded border-metfraa-gray-300 text-xs text-right"></td>
-                  <td class="px-2 py-1.5 text-right"><input type="number" step="1" x-model.number="r.approved" :disabled="!canEdit" class="w-24 rounded border-metfraa-gray-300 text-xs text-right"></td>
-                  <td class="px-2 py-1.5"><input x-model="r.reason" :disabled="!canEdit" class="w-44 rounded border-metfraa-gray-300 text-xs"></td>
+              <template x-for="ln in pw.week.lines" :key="ln.id">
+                <tr class="border-t border-metfraa-gray-100 align-top">
+                  <td class="px-2 py-1.5" x-text="ln.site"></td>
+                  <td class="px-2 py-1.5 font-semibold text-metfraa-ink" x-text="ln.vendor"></td>
+                  <td class="px-2 py-1.5 text-metfraa-gray-500">
+                    <template x-for="d in ln.detail" :key="d.category">
+                      <div><span x-text="d.category"></span>: <span x-text="d.mandays"></span> × <span x-text="fmt(d.rate)"></span> = <b class="text-metfraa-ink" x-text="fmt(d.amount)"></b></div>
+                    </template>
+                  </td>
+                  <td class="px-2 py-1.5 text-right" x-text="ln.mandays"></td>
+                  <td class="px-2 py-1.5 text-right text-metfraa-gray-500" x-text="fmt(ln.computed)"></td>
+                  <td class="px-2 py-1.5 text-right">
+                    <input type="number" step="1" x-model.number="ln.amount"
+                           :disabled="!pwLineEditable()" @change="savePayLine(ln)"
+                           class="w-24 rounded border-metfraa-gray-300 text-xs text-right">
+                  </td>
+                  <td class="px-2 py-1.5 text-right text-metfraa-gray-500" x-text="'-'+fmt(ln.tds)"></td>
+                  <td class="px-2 py-1.5 text-right font-semibold text-metfraa-ink" x-text="fmt(ln.net)"></td>
+                  <td class="px-2 py-1.5">
+                    <input x-model="ln.note" :disabled="!pwLineEditable()" @change="savePayLine(ln)"
+                           class="w-36 rounded border-metfraa-gray-300 text-xs" placeholder="—">
+                  </td>
                 </tr>
               </template>
             </tbody>
+            <tfoot class="bg-metfraa-gray-50 font-bold text-metfraa-ink">
+              <tr><td colspan="5" class="px-2 py-2 text-right">Total payable</td>
+                  <td class="px-2 py-2 text-right" x-text="fmt(pw.week.total)"></td>
+                  <td colspan="3"></td></tr>
+            </tfoot>
           </table>
-        </div>
-      </div>
-    </template>
-
-    <template x-if="prRuns.length">
-      <div class="mt-6"><div class="lbl mb-2">Past weekly runs</div>
-        <div class="bg-white rounded-xl border border-metfraa-gray-200 divide-y divide-metfraa-gray-100">
-          <template x-for="run in prRuns" :key="run.week">
-            <div class="flex items-center justify-between px-4 py-2.5 text-sm">
-              <button @click="prWeek=run.week; loadPayRun()" class="font-semibold text-metfraa-blue" x-text="run.week"></button>
-              <span class="text-metfraa-gray-500"><span x-text="run.bills+' bills'"></span> · <b class="text-metfraa-ink" x-text="fmt(run.approved)"></b></span>
-            </div>
-          </template>
         </div>
       </div>
     </template>
@@ -1716,6 +1775,8 @@ function siteWorks(){
     vendorsList:[], vendorTypes:[['labour','Labour contractor'],['machinery','Machinery / hire'],['supplier','Material supplier'],['vendor','Other vendor']], vDrawer:false, vForm:{},
     billsList:[], conSite:0, cbDrawer:false, cbForm:{lines:[]}, cbSites:[], cbVendors:[], billUnits:['Nos','Days','Hours','Sqm','Sqft','RM','MT','Kg','Cum','LS'], cbView:null,
     prWeek:'', prRows:[], prTotals:{recommended:0,approved:0,balance:0}, prRuns:[], prSaving:false,
+    // ----- attendance-driven weekly wage run (Fri -> Thu) -----
+    pwModule:'peb', pwPick:'', pwBusy:false, pw:{exists:false,week:null,week_start:'',week_end:'',can_verify:false,can_approve:false,accounts_email:''},
     osList:[],
     mpSite:0, mpVendor:0, mpMonth:'', mpRows:[], mpTotals:{days:0,mandays:0,hours:0}, mpForm:{},
     rgSite:0, rgCats:[], rgRows:[], rgAllVendors:[], rgAddVendor:0, rgSaving:false,
@@ -1781,7 +1842,7 @@ function siteWorks(){
       if(v==='setup'){ this.loadConfig(); return; }
       if(v==='vendors'){ this.loadVendors(); return; }
       if(v==='bills'){ this.loadConBills(); return; }
-      if(v==='payrun'){ if(!this.prWeek) this.prWeek=this.today(); this.loadPayRun(); this.loadPrHistory(); return; }
+      if(v==='payrun'){ if(!this.pwPick) this.pwPick=this.today(); this.loadPayWeek(); return; }
       if(v==='outstanding'){ this.loadOutstanding(); return; }
       if(v==='attn'){ this.onEnterAttn('peb'); return; }
       if(v==='cattn'){ if(!this.anSite){ const s=this.sites.find(x=>x.status!=='closed')||this.sites[0]; if(s) this.anSite=s.id; } this.onEnterAttn('civil'); return; }
@@ -2036,6 +2097,64 @@ function siteWorks(){
         if(!r.ok){ const d=await r.json().catch(()=>({})); this.say(d.detail||'Failed','error'); return; }
         await this.loadPayRun(); await this.loadPrHistory(); this.say('Payment run saved');
       } finally { this.prSaving=false; }
+    },
+    // ----- attendance-driven weekly wage run (Fri -> Thu) -----
+    async loadPayWeek(){
+      const q='?module='+this.pwModule+'&week='+encodeURIComponent(this.pwPick||this.today());
+      const r=await fetch('/projects/api/payweek'+q); if(!r.ok) return;
+      this.pw=await r.json();
+      if(this.pw.week_start) this.pwPick=this.pw.week_start;
+    },
+    async buildPayWeek(){
+      if(this.pwBusy) return; this.pwBusy=true;
+      try{
+        const fd=new FormData(); fd.append('module',this.pwModule); fd.append('week',this.pwPick||this.today());
+        const r=await fetch('/projects/api/payweek/build',{method:'POST',body:fd});
+        const d=await r.json().catch(()=>({}));
+        if(!r.ok){ this.say(d.detail||'Failed to build','error'); return; }
+        this.pw=d; if(this.pw.week_start) this.pwPick=this.pw.week_start;
+        this.say('Run built from attendance');
+      } finally { this.pwBusy=false; }
+    },
+    pwShift(n){ const base=this.pw.week_start||this.pwPick||this.today(); const d=new Date(base+'T00:00:00'); d.setDate(d.getDate()+7*n); this.pwPick=d.toLocaleDateString('en-CA'); this.loadPayWeek(); },
+    pwCycleLabel(){ if(!this.pw.week_start) return ''; const f=s=>{ try{ return new Date(s+'T00:00:00').toLocaleDateString('en-GB',{day:'2-digit',month:'short'}); }catch(e){ return s; } }; return f(this.pw.week_start)+' → '+f(this.pw.week_end); },
+    pwStatusLabel(s){ return {draft:'Draft',verified:'Verified',approved:'Approved',sent:'Sent to Accounts'}[s]||s; },
+    pwStatusClass(s){ return {draft:'bg-metfraa-gray-100 text-metfraa-gray-600',verified:'bg-amber-100 text-amber-700',approved:'bg-emerald-100 text-emerald-700',sent:'bg-emerald-600 text-white'}[s]||'bg-metfraa-gray-100 text-metfraa-gray-600'; },
+    pwWhen(iso){ if(!iso) return ''; try{ return 'on '+new Date(iso).toLocaleString('en-GB',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'}); }catch(e){ return ''; } },
+    pwLineEditable(){ return this.pw.week && ['draft','verified'].includes(this.pw.week.status) && (this.canEdit || this.pw.can_verify); },
+    async savePayLine(ln){
+      const r=await fetch('/projects/api/payweek/line/'+ln.id,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({amount:ln.amount,note:ln.note})});
+      const d=await r.json().catch(()=>({}));
+      if(!r.ok){ this.say(d.detail||'Could not save','error'); return; }
+      if(d.week) this.pw.week=d.week;
+    },
+    async verifyPayWeek(){
+      if(!confirm('Verify this run? Management will then be able to approve it.')) return;
+      this.pwBusy=true;
+      try{ const r=await fetch('/projects/api/payweek/'+this.pw.week.id+'/verify',{method:'POST'}); const d=await r.json().catch(()=>({}));
+        if(!r.ok){ this.say(d.detail||'Failed','error'); return; } this.pw.week=d.week; this.say('Verified'); }
+      finally { this.pwBusy=false; }
+    },
+    async approvePayWeek(){
+      if(!confirm('Approve this run and email it to '+(this.pw.accounts_email||'Accounts')+' for payment?')) return;
+      this.pwBusy=true;
+      try{ const r=await fetch('/projects/api/payweek/'+this.pw.week.id+'/approve',{method:'POST'}); const d=await r.json().catch(()=>({}));
+        if(!r.ok){ this.say(d.detail||'Failed','error'); return; }
+        this.pw.week=d.week; this.say(d.emailed?('Approved — emailed to '+d.accounts_email):'Approved, but the email did not send — use Resend','success'); }
+      finally { this.pwBusy=false; }
+    },
+    async resendPayWeek(){
+      this.pwBusy=true;
+      try{ const r=await fetch('/projects/api/payweek/'+this.pw.week.id+'/resend',{method:'POST'}); const d=await r.json().catch(()=>({}));
+        if(!r.ok){ this.say(d.detail||'Failed','error'); return; } this.pw.week=d.week; this.say(d.emailed?'Resent to Accounts':'Email did not send','error'); }
+      finally { this.pwBusy=false; }
+    },
+    async reopenPayWeek(){
+      if(!confirm('Reopen this run back to Draft? Verification and approval will be cleared.')) return;
+      this.pwBusy=true;
+      try{ const r=await fetch('/projects/api/payweek/'+this.pw.week.id+'/reopen',{method:'POST'}); const d=await r.json().catch(()=>({}));
+        if(!r.ok){ this.say(d.detail||'Failed','error'); return; } this.pw.week=d.week; this.say('Reopened'); }
+      finally { this.pwBusy=false; }
     },
     async loadOutstanding(){
       const r=await fetch('/projects/api/con-bills?status=open'); if(!r.ok) return;

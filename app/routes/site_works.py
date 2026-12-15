@@ -55,6 +55,13 @@ def _can_edit(db: Session, user: Employee) -> bool:
     return bool(get_access(db, user).can_admin_project_ops)
 
 
+def _guard_pay(db: Session, user: Employee):
+    """Wage-run access: project-ops admin, or a Verifier / Approver."""
+    acc = get_access(db, user)
+    if not (acc.can_admin_project_ops or acc.can_verify_pay or acc.can_approve_pay):
+        raise HTTPException(status_code=403, detail="Wage run access only")
+
+
 def _num(v, default=0.0):
     if v in (None, ""):
         return default
@@ -81,7 +88,7 @@ def page(request: Request, user: Employee = Depends(get_current_user),
 def page_wages(request: Request, user: Employee = Depends(get_current_user),
                db: Session = Depends(get_db)):
     """Daily Wages as its own top-level screen (linked from the portal home)."""
-    _guard(db, user)
+    _guard_pay(db, user)
     _ensure()
     return templates.TemplateResponse(request, "site_works.html",
                                       {"user": user, "wages_only": True, "show_peb": True})
@@ -2825,7 +2832,7 @@ def api_payweek_get(module: str = "peb", week: str | None = None,
     """Return the run for the week that contains `week` (any date). If none
     exists yet, returns status 'none' with the week bounds so the UI can offer
     to build it."""
-    _guard(db, user); _ensure()
+    _guard_pay(db, user); _ensure()
     d = _parse_date(week) if week else _date.today()
     ws = _week_start(d, _PAY_DOW)
     we = _week_end(ws)
@@ -2844,7 +2851,7 @@ def api_payweek_get(module: str = "peb", week: str | None = None,
 def api_payweek_build(module: str = Form("peb"), week: str = Form(...),
                       user: Employee = Depends(get_current_user), db: Session = Depends(get_db)):
     """Create or refresh the draft run for the Fri->Thu week containing `week`."""
-    _guard(db, user); _ensure()
+    _guard_pay(db, user); _ensure()
     if not _can_edit(db, user):
         raise HTTPException(status_code=403, detail="Read-only access")
     d = _parse_date(week)
@@ -2874,7 +2881,7 @@ def api_payweek_build(module: str = Form("peb"), week: str = Form(...),
 async def api_payweek_line_edit(lid: int, request: Request,
                                 user: Employee = Depends(get_current_user), db: Session = Depends(get_db)):
     """Edit a line's payable amount / note (allowed while draft or verified)."""
-    _guard(db, user); _ensure()
+    _guard_pay(db, user); _ensure()
     ln = db.query(PWPayLine).filter(PWPayLine.id == lid).first()
     if not ln:
         raise HTTPException(status_code=404, detail="Line not found")
@@ -2899,7 +2906,7 @@ async def api_payweek_line_edit(lid: int, request: Request,
 @router.post("/api/payweek/{wid}/verify")
 def api_payweek_verify(wid: int, user: Employee = Depends(get_current_user),
                        db: Session = Depends(get_db)):
-    _guard(db, user); _ensure()
+    _guard_pay(db, user); _ensure()
     cv, _ = _pay_access(db, user)
     if not cv:
         raise HTTPException(status_code=403, detail="Verifier access required")
@@ -2971,7 +2978,7 @@ def _payweek_email_html(db, w: PWPayWeek) -> str:
 def api_payweek_approve(wid: int, user: Employee = Depends(get_current_user),
                         db: Session = Depends(get_db)):
     """Management approval — emails the run to Accounts for payment."""
-    _guard(db, user); _ensure()
+    _guard_pay(db, user); _ensure()
     _, ca = _pay_access(db, user)
     if not ca:
         raise HTTPException(status_code=403, detail="Approver access required")
@@ -3005,7 +3012,7 @@ def api_payweek_approve(wid: int, user: Employee = Depends(get_current_user),
 @router.post("/api/payweek/{wid}/resend")
 def api_payweek_resend(wid: int, user: Employee = Depends(get_current_user),
                        db: Session = Depends(get_db)):
-    _guard(db, user); _ensure()
+    _guard_pay(db, user); _ensure()
     _, ca = _pay_access(db, user)
     if not ca:
         raise HTTPException(status_code=403, detail="Approver access required")
@@ -3029,7 +3036,7 @@ def api_payweek_resend(wid: int, user: Employee = Depends(get_current_user),
 def api_payweek_reopen(wid: int, user: Employee = Depends(get_current_user),
                        db: Session = Depends(get_db)):
     """Send an approved/verified run back to draft. Approver or superadmin."""
-    _guard(db, user); _ensure()
+    _guard_pay(db, user); _ensure()
     _, ca = _pay_access(db, user)
     if not (ca or get_access(db, user).superadmin):
         raise HTTPException(status_code=403, detail="Approver access required to reopen")
