@@ -4522,10 +4522,92 @@
     tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;color:var(--bsg-muted);padding:24px;">Loading…</td></tr>';
     try {
       const data = await api(`/expense/api/admin/consolidated/monthly-summary?period=${encodeURIComponent(period)}`);
-      state.monthlyWrapup = { period: data.period, rows: data.rows || [] };
+      state.monthlyWrapup = { period: data.period, rows: data.rows || [],
+        calendar_locked: !!data.calendar_locked, deadline: data.deadline || null,
+        global_override: data.global_override || null };
+      renderLockBar();
       drawConsolidatedTable();
     } catch (err) {
       tbody.innerHTML = `<tr><td colspan="5" style="text-align:center;color:var(--bsg-danger);padding:24px;">${err.message || 'Failed to load'}</td></tr>`;
+    }
+  }
+
+  function monthName(period) {
+    if (!/^\d{4}-\d{2}$/.test(period || '')) return period || '';
+    const [y, m] = period.split('-').map(Number);
+    return new Date(Date.UTC(y, m - 1, 1)).toLocaleDateString('en-GB',
+      { month: 'long', year: 'numeric', timeZone: 'UTC' });
+  }
+
+  // Status bar above the wrap-up table: shows whether the selected month is
+  // open or closed for new submissions, with one-click Reopen / Close.
+  function renderLockBar() {
+    const bar = $('#conLockBar');
+    if (!bar) return;
+    const w = state.monthlyWrapup || {};
+    const period = w.period || '';
+    bar.innerHTML = '';
+    if (!period) return;
+    const mname = monthName(period);
+
+    if (!w.calendar_locked) {
+      // Month still open on the normal calendar — nothing to reopen.
+      bar.appendChild(el('div', {
+        style: 'padding:10px 14px;margin-bottom:14px;border-radius:8px;border:1px solid #d1fae5;'
+             + 'background:#ecfdf5;color:#065f46;font-size:12.5px;display:flex;align-items:center;gap:8px;',
+      }, `🟢 ${mname} is open — employees can still submit ${mname} claims normally.`));
+      return;
+    }
+
+    const ov = w.global_override;
+    if (ov) {
+      const until = formatOverrideExpiry(ov.expires_at);
+      const row = el('div', {
+        style: 'padding:10px 14px;margin-bottom:14px;border-radius:8px;border:1px solid #bfdbfe;'
+             + 'background:#eff6ff;color:#1e3a8a;font-size:12.5px;display:flex;align-items:center;gap:10px;flex-wrap:wrap;',
+      });
+      row.appendChild(el('span', { style: 'flex:1;min-width:220px;' },
+        `🔓 ${mname} is reopened for new submissions until ${until}`
+        + (ov.granted_by ? ` (by ${ov.granted_by})` : '') + '.'));
+      row.appendChild(el('button', {
+        class: 'btn btn-ghost', style: 'font-size:12px;',
+        onclick: () => closeReopen(ov),
+      }, 'Close reopening'));
+      bar.appendChild(row);
+      return;
+    }
+
+    const row = el('div', {
+      style: 'padding:10px 14px;margin-bottom:14px;border-radius:8px;border:1px solid #fde68a;'
+           + 'background:#fffbeb;color:#92400e;font-size:12.5px;display:flex;align-items:center;gap:10px;flex-wrap:wrap;',
+    });
+    row.appendChild(el('span', { style: 'flex:1;min-width:220px;' },
+      `🔒 ${mname} is closed for new submissions`
+      + (w.deadline ? ` (deadline was ${w.deadline})` : '')
+      + ` — employees can't add new ${mname} claims until you reopen it.`));
+    row.appendChild(el('button', {
+      class: 'btn', style: 'background:#059669;border-color:#059669;color:#fff;font-size:12px;',
+      onclick: () => openOvrModal({ period, scope: 'global' }),
+    }, `🔓 Reopen ${mname} for submissions`));
+    bar.appendChild(row);
+  }
+
+  async function closeReopen(ov) {
+    const ok = await confirmModal({
+      title: 'Close reopening?',
+      body: `Stop accepting new submissions for ${monthName(ov.period)} again? Anyone who hasn't submitted yet won't be able to until you reopen it.`,
+      confirmText: 'Close now',
+    });
+    if (!ok) return;
+    showLoading('Closing…');
+    try {
+      await api(`/expense/api/admin/period-overrides/${ov.id}/revoke`, { method: 'POST' });
+      toast('Month closed again', 'success');
+      await loadConsolidated();
+    } catch (err) {
+      toast(err.message || 'Failed', 'error');
+    } finally {
+      hideLoading();
     }
   }
 

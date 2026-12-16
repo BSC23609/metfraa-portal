@@ -223,6 +223,18 @@ def _active_override(db: Session, period: str, employee_id: int):
             .first())
 
 
+def _global_override(db: Session, period: str):
+    """Active, unexpired, unrevoked GLOBAL override (employee_id NULL) for a period."""
+    now = _dt.utcnow().isoformat()
+    return (db.query(ExpensePeriodOverride)
+            .filter(ExpensePeriodOverride.period == period,
+                    ExpensePeriodOverride.employee_id.is_(None),
+                    ExpensePeriodOverride.revoked_at.is_(None),
+                    ExpensePeriodOverride.expires_at > now)
+            .order_by(ExpensePeriodOverride.id.desc())
+            .first())
+
+
 def check_period(db: Session, period: str, employee_id: int, deadline_bypass=False) -> dict:
     """Port of period-lock.js checkPeriod. Same return keys."""
     if not period:
@@ -2104,7 +2116,11 @@ def api_monthly_summary(request: Request, period: str = "",
     for r in _rollup_for_period(db, period):
         cr = reports.get(r["employee_id"])
         rows.append({**r, "consolidated_report": _report_json(cr) if cr else None})
-    return {"period": period, "rows": rows}
+    gov = _global_override(db, period)
+    return {"period": period, "rows": rows,
+            "calendar_locked": _calendar_locked(period),
+            "deadline": _deadline_label(period) if _calendar_locked(period) else None,
+            "global_override": _override_json(gov) if gov else None}
 
 
 @router.get("/api/admin/consolidated/{report_id}")
