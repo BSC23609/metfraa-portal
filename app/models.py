@@ -590,8 +590,9 @@ class ExpenseConsolidatedReport(Base):
       employee as draft with deadline_bypass set.
     """
     __tablename__ = "expense_consolidated_reports"
-    __table_args__ = (UniqueConstraint("employee_id", "period",
-                                       name="uq_expense_consolidated_employee_period"),)
+    # No longer unique on (employee_id, period): approved claims can be sent now
+    # and later-approved stragglers go in a follow-up report for the same month.
+    # The send logic guarantees a submission is in at most one live report.
 
     id = Column(Integer, primary_key=True)
     employee_id = Column(Integer, ForeignKey("employees.id"), nullable=False, index=True)

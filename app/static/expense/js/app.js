@@ -4658,46 +4658,64 @@
       const totalLine = el('div', { style: 'font-size:11px;color:var(--bsg-muted);margin-top:4px;' },
         `${r.total} total`);
 
-      // ---- Status column: either report status (if sent) or "ready/blocked"
+      // ---- Status column
+      // "Sendable" = approved/settled claims not already locked into a live
+      // report. Stragglers (pending/draft/rejected) no longer block the send —
+      // they just stay out and can go in a follow-up report once approved.
+      const sendable = r.sendable_count || 0;
+      const stragglers = pendingLike + rejectedInMonth;
+      const reportCount = r.report_count || 0;
       let statusCell;
-      if (cr) {
-        statusCell = el('span', { class: 'status-pill ' + statusPillClass(cr.status) },
-          cr.status === 'pending_mgmt' ? 'awaiting Arasu'
+      if (sendable > 0) {
+        const txt = stragglers > 0
+          ? `✓ ${sendable} ready · ${stragglers} still to clear`
+          : (reportCount > 0 ? `✓ ${sendable} more ready to send` : '✓ unlocked · ready to send');
+        statusCell = el('span', { class: 'status-pill approved' }, txt);
+        readyCount++;
+      } else if (cr) {
+        const base = cr.status === 'pending_mgmt' ? 'awaiting Arasu'
           : cr.status === 'approved'   ? 'approved · sent to accounts'
           : cr.status === 'rejected'   ? 'rejected · returned to employee'
-          : cr.status);
-      } else if (allClear) {
-        statusCell = el('span', { class: 'status-pill approved' }, '✓ unlocked · ready to send');
-        readyCount++;
+          : cr.status;
+        statusCell = el('span', { class: 'status-pill ' + statusPillClass(cr.status) },
+          reportCount > 1 ? `${base} · ${reportCount} reports` : base);
       } else if (pendingLike > 0) {
-        const blockers = [];
-        if (r.pending_count > 0)                   blockers.push(`${r.pending_count} pending`);
-        if (r.draft_count > 0)                     blockers.push(`${r.draft_count} draft`);
-        if (r.advance_hr_verified_count > 0)       blockers.push(`${r.advance_hr_verified_count} adv → Arasu`);
-        if (r.advance_mgmt_approved_count > 0)     blockers.push(`${r.advance_mgmt_approved_count} adv → Accounts`);
-        if (r.advance_approved_count > 0)          blockers.push(`${r.advance_approved_count} adv → settlement`);
-        statusCell = el('span', { class: 'status-pill pending' }, `🔒 locked · ${blockers.join(' · ')}`);
-      } else if (rejectedInMonth > 0 && approvedLike === 0) {
-        statusCell = el('span', { class: 'status-pill rejected' }, '🔒 locked · all rejected');
+        statusCell = el('span', { class: 'status-pill pending' },
+          `🔒 ${pendingLike} to approve — nothing approved yet`);
       } else if (rejectedInMonth > 0) {
-        statusCell = el('span', { class: 'status-pill rejected' }, `🔒 locked · ${rejectedInMonth} rejected — needs cleanup`);
+        statusCell = el('span', { class: 'status-pill rejected' },
+          `🔒 ${rejectedInMonth} rejected — needs cleanup`);
       } else {
         statusCell = el('span', { class: 'status-pill draft' }, '—');
       }
 
       // ---- Actions column
       const actions = el('div', { class: 'admin-actions', style: 'justify-content:flex-end;' });
+      // Primary action: send the approved-and-not-yet-reported claims now.
+      if (sendable > 0) {
+        const label = (reportCount > 0 || stragglers > 0)
+          ? `Send ${sendable} approved now` : 'Send for final approval';
+        const btn = el('button', {
+          class: 'approve', style: 'background:#059669;border-color:#059669;',
+          onclick: () => sendForApproval(r, period),
+        }, label);
+        if (stragglers > 0) {
+          btn.title = `${stragglers} submission(s) are still pending or rejected. `
+            + `They stay out of this report and can be sent in a follow-up report once approved.`;
+        }
+        actions.appendChild(btn);
+      }
+      // Latest report's own actions, if one exists.
       if (cr) {
         actions.appendChild(el('a', { class: 'view', href: `/expense/api/admin/consolidated/${cr.id}/pdf`, target: '_blank' }, 'Open PDF'));
         if (cr.status === 'pending_mgmt') {
           actions.appendChild(el('button', {
-            class: 'approve',
-            style: 'background:#2563eb;border-color:#2563eb;',
+            class: 'approve', style: 'background:#2563eb;border-color:#2563eb;',
             onclick: () => openReview(cr),
           }, 'Mgmt Review'));
           actions.appendChild(el('button', {
             class: 'view', style: 'background:transparent;color:var(--bsg-muted);',
-            title: 'Rebuild the PDF from scratch — use if the file was lost during a deploy and Open PDF is failing',
+            title: 'Rebuild the PDF from scratch — use if Open PDF is failing',
             onclick: () => regenerateReport(cr),
           }, 'Regenerate PDF'));
           actions.appendChild(el('button', {
@@ -4707,42 +4725,16 @@
         } else if (cr.status === 'approved') {
           actions.appendChild(el('button', {
             class: 'view', style: 'background:transparent;color:var(--bsg-muted);',
-            title: 'Rebuild the PDF from scratch — use if the file was lost and Resend to Accounts is failing',
-            onclick: () => regenerateReport(cr),
-          }, 'Regenerate PDF'));
-          actions.appendChild(el('button', {
-            class: 'view', style: 'background:transparent;color:var(--bsg-muted);',
             onclick: () => resendEmail(cr),
           }, 'Resend to Accounts'));
-        } else if (cr.status === 'rejected') {
-          // After rejection, HR needs the employee to fix + get re-approved,
-          // then click Send again. Show status but no action here — the
-          // re-send button appears once the row's status clears back to ready.
-          if (allClear) {
-            actions.appendChild(el('button', {
-              class: 'approve', style: 'background:#059669;border-color:#059669;',
-              onclick: () => sendForApproval(r, period),
-            }, 'Re-send for approval'));
-          } else {
-            actions.appendChild(el('span', { style: 'font-size:11px;color:var(--bsg-muted);' },
-              '🔒 fix rejected submissions first'));
-          }
         }
-      } else if (allClear) {
-        actions.appendChild(el('button', {
-          class: 'approve', style: 'background:#059669;border-color:#059669;',
-          onclick: () => sendForApproval(r, period),
-        }, 'Send for final approval'));
-      } else {
-        // Locked — HR still has submissions to approve. Show it as a
-        // clearly disabled affordance so it reads as "not touchable yet"
-        // instead of just muted text.
-        actions.appendChild(el('button', {
-          class: 'approve',
-          disabled: true,
-          style: 'background:#e5e7eb;border-color:#e5e7eb;color:#9ca3af;cursor:not-allowed;',
-          title: 'Approve every remaining submission before this employee\'s consolidated report can be sent.',
-        }, '🔒 Send for final approval'));
+      }
+      // Nothing approved yet and nothing sent — show a quiet locked hint.
+      if (sendable === 0 && !cr) {
+        actions.appendChild(el('span', {
+          style: 'font-size:11px;color:var(--bsg-muted);',
+          title: 'Approve this employee\'s claims (Pending Approvals tab) to enable sending.',
+        }, stragglers > 0 ? '🔒 approve claims first' : '—'));
       }
 
       tbody.appendChild(el('tr', {},
@@ -4774,10 +4766,20 @@
 
   // Send an employee's consolidated report for final approval.
   async function sendForApproval(row, period) {
+    const sendable = row.sendable_count || 0;
+    const stragglers = (row.pending_count || 0) + (row.draft_count || 0)
+      + (row.advance_hr_verified_count || 0) + (row.advance_mgmt_approved_count || 0)
+      + (row.advance_approved_count || 0) + (row.rejected_count || 0);
+    const partial = stragglers > 0 || (row.report_count || 0) > 0;
+    const body = partial
+      ? `Send ${sendable} approved claim${sendable === 1 ? '' : 's'} for ${row.employee_name} (${period}) to arasu@metfraa.com now?`
+        + ` The ${stragglers} still pending/rejected will stay out of this report — approve them later and send again for a follow-up report.`
+        + ` Your name is recorded as the HR verifier on the PDF.`
+      : `Generate and email the consolidated report for ${row.employee_name} (${period}) to arasu@metfraa.com (CC admin@metfraa.com)? Your name will be recorded as the HR verifier on the PDF cover.`;
     const ok = await confirmModal({
-      title: 'Send for final approval?',
-      body: `Generate and email the consolidated report for ${row.employee_name} (${period}) to arasu@metfraa.com (CC admin@metfraa.com)? Your name will be recorded as the HR verifier on the PDF cover.`,
-      confirmText: 'Send',
+      title: partial ? `Send ${sendable} approved now?` : 'Send for final approval?',
+      body,
+      confirmText: partial ? `Send ${sendable} now` : 'Send',
     });
     if (!ok) return;
     showLoading('Generating and sending…');

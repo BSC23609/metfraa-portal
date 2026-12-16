@@ -123,6 +123,11 @@ MISC_MIGRATIONS = [
     "BOOLEAN NOT NULL DEFAULT FALSE",
     "ALTER TABLE expense_consolidated_reports ADD COLUMN IF NOT EXISTS "
     "pdf_render_version INTEGER",
+    # Allow more than one consolidated report per employee+month, so the
+    # approved claims can be sent now and later-approved stragglers go in a
+    # follow-up report. A submission is still only ever in one live report.
+    "ALTER TABLE expense_consolidated_reports DROP CONSTRAINT IF EXISTS "
+    "uq_expense_consolidated_employee_period",
     "ALTER TABLE monthly_reports ADD COLUMN IF NOT EXISTS payload JSONB",
 ]
 

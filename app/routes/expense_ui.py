@@ -2005,6 +2005,35 @@ def _build_consolidated(db: Session, r: ExpenseConsolidatedReport) -> str | None
 
 
 
+def _payable_for(s) -> float:
+    """What a single submission contributes to a payout (mirrors the rollup CASE)."""
+    if s.status == "approved":
+        return float(s.total_amount or 0)
+    if s.status == "settled" and s.form_type == "met_advance":
+        return float(s.differential_amount or 0)
+    if s.status == "settled":
+        try:
+            v = (s.actuals or {}).get("actual_amount")
+        except AttributeError:
+            v = None
+        return float(v if v is not None else (s.total_amount or 0))
+    return 0.0
+
+
+def _reported_sub_ids(db: Session, period: str) -> set:
+    """Submission ids already locked into a live (pending_mgmt or approved)
+    consolidated report for the period. These must never be sent again — that
+    is what stops a claim being paid twice across follow-up reports."""
+    ids: set = set()
+    for rep in (db.query(ExpenseConsolidatedReport)
+                .filter(ExpenseConsolidatedReport.period == period,
+                        ExpenseConsolidatedReport.status.in_(["pending_mgmt", "approved"]))
+                .all()):
+        for sid in (rep.submission_ids or []):
+            ids.add(sid)
+    return ids
+
+
 def _rollup_for_period(db: Session, period: str) -> list[dict]:
     """Port of listMonthlySummaryForPeriod, including the payable CASE:
          approved            -> +total_amount
@@ -2014,6 +2043,7 @@ def _rollup_for_period(db: Session, period: str) -> list[dict]:
     """
     rows = (db.query(ExpenseSubmission)
             .filter(ExpenseSubmission.period == period).all())
+    reported_ids = _reported_sub_ids(db, period)
 
     # Group by a stable person-key, not raw employee_id: a duplicate employee
     # record (same person, two ids — e.g. MET114 vs MET-114) would otherwise
@@ -2033,7 +2063,8 @@ def _rollup_for_period(db: Session, period: str) -> list[dict]:
             "settled_advance_count": 0, "settled_offline_count": 0,
             "archived_count": 0, "draft_count": 0, "rejected_count": 0,
             "advance_hr_verified_count": 0, "advance_mgmt_approved_count": 0,
-            "advance_approved_count": 0, "approved_total": 0.0})
+            "advance_approved_count": 0, "approved_total": 0.0,
+            "reported_count": 0, "sendable_count": 0, "sendable_total": 0.0})
         r["total"] += 1
         key = f"{s.status}_count"
         if key in r:
@@ -2041,22 +2072,23 @@ def _rollup_for_period(db: Session, period: str) -> list[dict]:
         if s.status == "settled" and s.form_type == "met_advance":
             r["settled_advance_count"] += 1
 
-        if s.status == "approved":
-            r["approved_total"] += float(s.total_amount or 0)
-        elif s.status == "settled" and s.form_type == "met_advance":
-            r["approved_total"] += float(s.differential_amount or 0)
-        elif s.status == "settled":
-            try:
-                v = (s.actuals or {}).get("actual_amount")
-            except AttributeError:
-                v = None
-            r["approved_total"] += float(v if v is not None else (s.total_amount or 0))
+        pay = _payable_for(s)
+        if s.status in ("approved", "settled"):
+            r["approved_total"] += pay
+            # Split approved/settled into already-reported vs still-sendable so
+            # the UI can offer "send the approved ones now".
+            if s.id in reported_ids:
+                r["reported_count"] += 1
+            else:
+                r["sendable_count"] += 1
+                r["sendable_total"] += pay
 
     codes = {e.id: e.employee_code for e in db.query(Employee).all()}
     out = []
     for r in by_emp.values():
         r["employee_code"] = codes.get(r["employee_id"])
         r["approved_total"] = round(r["approved_total"], 2)
+        r["sendable_total"] = round(r["sendable_total"], 2)
         out.append(r)
     out.sort(key=lambda r: (r["employee_name"] or "").lower())
     return out
@@ -2110,12 +2142,20 @@ def api_monthly_summary(request: Request, period: str = "",
     period = (period or "").strip()
     if not _re.match(r"^\d{4}-\d{2}$", period):
         return _err(400, "period must be YYYY-MM")
-    reports = {r.employee_id: r for r in db.query(ExpenseConsolidatedReport)
-               .filter(ExpenseConsolidatedReport.period == period).all()}
+    # There can now be several reports per employee for a month (follow-ups).
+    reports_by_emp: dict[int, list] = {}
+    for rep in (db.query(ExpenseConsolidatedReport)
+                .filter(ExpenseConsolidatedReport.period == period)
+                .order_by(ExpenseConsolidatedReport.id.asc()).all()):
+        reports_by_emp.setdefault(rep.employee_id, []).append(rep)
     rows = []
     for r in _rollup_for_period(db, period):
-        cr = reports.get(r["employee_id"])
-        rows.append({**r, "consolidated_report": _report_json(cr) if cr else None})
+        emp_reports = reports_by_emp.get(r["employee_id"], [])
+        latest = emp_reports[-1] if emp_reports else None
+        rows.append({**r,
+                     "consolidated_report": _report_json(latest) if latest else None,
+                     "report_count": len(emp_reports),
+                     "consolidated_reports": [_report_json(x) for x in emp_reports]})
     gov = _global_override(db, period)
     return {"period": period, "rows": rows,
             "calendar_locked": _calendar_locked(period),
@@ -2175,44 +2215,44 @@ async def api_send_for_approval(request: Request, bg: BackgroundTasks,
                    if r["employee_id"] == emp_id), None)
     if not rollup:
         return _err(400, "No submissions found for that employee in that month.")
-    blk = _blockers(rollup)
-    if blk:
-        return _err(400, f"Cannot send yet — {', '.join(blk)}. "
-                         "All submissions must be approved/settled first.")
-    if (rollup["approved_count"] + rollup["settled_count"]) == 0:
-        return _err(400, "Nothing to send — this employee has no approved/settled "
-                         "submissions for that month.")
 
-    existing = (db.query(ExpenseConsolidatedReport)
-                .filter(ExpenseConsolidatedReport.employee_id == emp_id,
-                        ExpenseConsolidatedReport.period == period).first())
-    if existing:
-        if existing.status == "pending_mgmt":
-            return _err(400, 'A report has already been sent for approval. '
-                             'Use "Resend email" if Arasu didn\'t receive it.')
-        if existing.status == "approved":
-            return _err(400, "This report is already approved. Payment has been "
-                             "sent to accounts.")
-        # 'rejected' or a half-finished 'draft' may be re-sent — fall through.
-
+    # Send the approved/settled claims that are not already locked into a live
+    # report. Pending / draft / rejected / advance-stragglers are simply left
+    # out — they can go in a follow-up report once they're approved. A claim
+    # already in a pending_mgmt/approved report is never re-sent (no double pay).
+    reported_ids = _reported_sub_ids(db, period)
     included = [s for s in db.query(ExpenseSubmission)
                 .filter(ExpenseSubmission.period == period,
                         ExpenseSubmission.employee_id == emp_id).all()
-                if s.status in ("approved", "settled")]
+                if s.status in ("approved", "settled") and s.id not in reported_ids]
+    if not included:
+        has_live = any(
+            r.status in ("pending_mgmt", "approved")
+            for r in db.query(ExpenseConsolidatedReport)
+            .filter(ExpenseConsolidatedReport.employee_id == emp_id,
+                    ExpenseConsolidatedReport.period == period).all())
+        if has_live:
+            return _err(400, "Nothing new to send — every approved claim for this "
+                             "employee is already in a report. Approve the pending "
+                             "ones first, then send again for the follow-up report.")
+        return _err(400, "Nothing to send — this employee has no approved/settled "
+                         "submissions for that month yet.")
+
     now = _ist_now()
-    r = existing or ExpenseConsolidatedReport(employee_id=emp_id, period=period)
+    # Always a NEW report for this batch — earlier reports (and their payments)
+    # stay intact; this one covers only the newly-included claims.
+    r = ExpenseConsolidatedReport(employee_id=emp_id, period=period)
     r.status = "pending_mgmt"
-    r.total_amount = rollup["approved_total"]
+    r.total_amount = round(sum(_payable_for(s) for s in included), 2)
     r.submission_count = len(included)
     r.submission_ids = [s.id for s in included]
     r.generated_at = now
     r.generated_by = _me_email(db, user)
     r.hr_approved_by = _me_email(db, user)      # sending IS the HR sign-off
     r.hr_approved_at = now
-    r.mgmt_emailed_at = r.mgmt_emailed_at or now
+    r.mgmt_emailed_at = now
     r.mgmt_rejected_reason = None
-    if not existing:
-        db.add(r)
+    db.add(r)
     _build_consolidated(db, r)
     db.commit()
     err = None
