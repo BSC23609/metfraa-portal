@@ -26,7 +26,7 @@ from reportlab.lib.utils import ImageReader
 
 PAGE_W, PAGE_H = A4
 MARGIN = 40
-RENDER_VERSION = 3   # bump when the layout changes (v3: PDF bills embedded + cover logos)
+RENDER_VERSION = 4   # bump when the layout changes (v4: Daily Travel claims merged to one page)
 
 FORM_LABEL = {
     "met_local": "Local Travel", "met_cab": "Cab Reimbursement",
@@ -338,6 +338,64 @@ def _bill_band_pdf(idx, total, label, meta):
     return buf.getvalue(), [x, y, x + pw, y + 16]
 
 
+def _merge_dtr_claims(claims: list) -> list:
+    """Collapse all Daily Travel (met_dtr) claims into a single claim, so the
+    consolidated report shows one Daily Travel page (one table, many rows)
+    instead of one near-identical page per claim. Non-DTR claims are left
+    untouched; order is preserved, with the merged claim taking the position of
+    the first Daily Travel claim. Entries are listed chronologically, and all
+    their bills follow the single page."""
+    dtr_idx = [i for i, c in enumerate(claims)
+               if (c.get("sub") or {}).get("form_type") == "met_dtr"]
+    if len(dtr_idx) <= 1:
+        return claims
+    first = dtr_idx[0]
+    entries, lookup, atts = [], {}, []
+    total = 0.0
+    earliest = None
+    for i in dtr_idx:
+        c = claims[i]
+        for e in ((c.get("payload") or {}).get("entries") or []):
+            entries.append(e)
+        lookup.update((c.get("sub") or {}).get("project_lookup") or {})
+        atts.extend(c.get("attachments") or [])
+        try:
+            total += float((c.get("sub") or {}).get("total_amount") or 0)
+        except (TypeError, ValueError):
+            pass
+        sa = (c.get("sub") or {}).get("submitted_at")
+        if sa and (earliest is None or str(sa) < str(earliest)):
+            earliest = sa
+    entries.sort(key=lambda e: str(e.get("date") or ""))
+
+    base = dict(claims[first])
+    sub = dict(base.get("sub") or {})
+    n = len(entries)
+    sub["reference"] = f"Daily Travel · {n} {'entry' if n == 1 else 'entries'}"
+    sub["total_amount"] = round(total, 2)
+    sub["project_lookup"] = lookup
+    sub["_compact"] = True   # render the merged page tightly (one page)
+    if earliest:
+        sub["submitted_at"] = earliest
+    # purpose varies per entry (it's in the table), so keep the sub-level
+    # purpose strip hidden on the combined page.
+    for k in ("purpose_category", "client_name", "project", "purpose_other_reason"):
+        sub.pop(k, None)
+    payload = dict(base.get("payload") or {})
+    payload["entries"] = entries
+    base["sub"], base["payload"], base["attachments"] = sub, payload, atts
+
+    out = []
+    for i, c in enumerate(claims):
+        if i == first:
+            out.append(base)
+        elif i in dtr_idx:
+            continue
+        else:
+            out.append(c)
+    return out
+
+
 def build_consolidated(claims: list, employee: dict, period: str, total,
                        generated_at, signoffs=None) -> tuple[bytes, int]:
     """claims: ordered list of dicts, each:
@@ -346,6 +404,11 @@ def build_consolidated(claims: list, employee: dict, period: str, total,
          _employee_name, _period, submitted_at, late_settlement, differential_amount.
     Returns (pdf_bytes, page_count)."""
     _ensure_fonts()
+
+    # The cover's claim count reflects the real number of submissions; collapse
+    # the Daily Travel claims onto one page only for the detail section.
+    cover_count = len(claims)
+    claims = _merge_dtr_claims(claims)
 
     # 1. render each claim. Image bills go INSIDE the claim PDF; PDF bills are
     #    kept aside to be spliced as real pages after the claim (pypdf can copy
@@ -376,7 +439,7 @@ def build_consolidated(claims: list, employee: dict, period: str, total,
     # 2. cover
     cover_buf = io.BytesIO()
     cc = _canvas.Canvas(cover_buf, pagesize=A4)
-    _draw_cover(cc, employee, period, total, len(claims), generated_at, signoffs)
+    _draw_cover(cc, employee, period, total, cover_count, generated_at, signoffs)
     cc.save()
     cover_reader = PdfReader(io.BytesIO(cover_buf.getvalue()))
 

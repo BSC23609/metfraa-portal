@@ -256,40 +256,53 @@ class _Doc:
         self.hline(L, R, self.y + 12)
         self.y += 22
 
-    def table(self, headers, rows, widths, numeric=None):
+    def table(self, headers, rows, widths, numeric=None, compact=False):
         numeric = numeric or []
         totalW = R - L
         s = sum(widths)
         if s > 0 and abs(s - totalW) > 0.5:
             widths = [w * totalW / s for w in widths]
-        PAD = 6
-        self.need(60)
+        # compact packs many rows onto one page (used for merged Daily Travel)
+        PAD = 3 if compact else 6
+        HEAD_H = 16 if compact else 22
+        HEAD_SZ = 7 if compact else 8
+        BODY_SZ = 8 if compact else 9
+        MIN_ROW = 13 if compact else 18
+        self.need(HEAD_H + MIN_ROW * 2)
         # header
         y = self.y
-        self.rect(L, y, totalW, 22, fill=INK)
+        self.rect(L, y, totalW, HEAD_H, fill=INK)
         x = L + PAD
         for i, h in enumerate(headers):
-            self.text(h.upper(), x, y + 7, 8, "white", bold=True,
+            self.text(h.upper(), x, y + (5 if compact else 7), HEAD_SZ, "white", bold=True,
                       width=widths[i] - PAD * 2, cspace=0.8)
             x += widths[i]
-        y += 22
+        y += HEAD_H
         # body
         for idx, r in enumerate(rows):
             heights = []
             for i, cell in enumerate(r):
                 txt = "—" if cell is None else str(cell)
-                heights.append(self._measure(txt, widths[i] - PAD * 2, 9))
-            rowH = max(18, max(heights) + PAD * 2)
+                heights.append(self._measure(txt, widths[i] - PAD * 2, BODY_SZ))
+            rowH = max(MIN_ROW, max(heights) + PAD * 2)
             if y + rowH > PAGE_H - FOOT_H - 30:
                 self.add_page()
                 y = self.y
+                # repeat the header on the continuation page
+                self.rect(L, y, totalW, HEAD_H, fill=INK)
+                hx = L + PAD
+                for i, h in enumerate(headers):
+                    self.text(h.upper(), hx, y + (5 if compact else 7), HEAD_SZ, "white",
+                              bold=True, width=widths[i] - PAD * 2, cspace=0.8)
+                    hx += widths[i]
+                y += HEAD_H
             if idx % 2 == 0:
                 self.rect(L, y, totalW, rowH, fill=SOFT)
             x = L + PAD
             for i, cell in enumerate(r):
                 txt = "—" if cell is None else str(cell)
                 al = "right" if i in numeric else "left"
-                self._cell(txt, x, y + PAD, widths[i] - PAD * 2, 9, al)
+                self._cell(txt, x, y + PAD, widths[i] - PAD * 2, BODY_SZ, al)
                 x += widths[i]
             self.hline(L, R, y + rowH, color=LINE, lw=0.3)
             y += rowH
@@ -435,8 +448,15 @@ def _render_dtr(d, p, lookup):
                      e.get("from") or "—", e.get("to") or "—",
                      DTR_PURPOSE.get(e.get("purpose_category"), "—"), ctx, bill,
                      f"₹ {_fmt(e.get('fare'))}"])
-    d.table(["Date", "Mode", "From", "To", "Purpose", "Context", "Bill", "Fare"],
-            rows, [54, 56, 80, 80, 50, 90, 30, 55], numeric=[7])
+    # Many entries (the merged Daily Travel page) use a compact table with
+    # wider date column so the whole month fits on one page.
+    many = len(entries) > 10
+    if many:
+        d.table(["Date", "Mode", "From", "To", "Purpose", "Context", "Bill", "Fare"],
+                rows, [60, 44, 72, 68, 48, 92, 28, 52], numeric=[7], compact=True)
+    else:
+        d.table(["Date", "Mode", "From", "To", "Purpose", "Context", "Bill", "Fare"],
+                rows, [54, 56, 80, 80, 50, 90, 30, 55], numeric=[7])
 
     remarks = [e for e in entries if e.get("remarks")]
     if remarks:
@@ -560,19 +580,22 @@ def _render_all(d, sub, emp, payload, attachments, suppress_attachments):
     ft = sub["form_type"]
     title = TITLES.get(ft, ft)
     subtitle = SUBTITLES.get(ft, "EXPENSE SUBMISSION")
+    # compact = the merged Daily Travel page: tighten everything so the whole
+    # month (table + total + signatures) stays on one page.
+    compact = bool(sub.get("_compact"))
 
     # -- title block --
-    d.y += 20
+    d.y += 14 if compact else 20
     d.text(subtitle, L, d.y, 9, MUTED, cspace=1.2)
     d.y += 16
     d.text(title.upper(), L, d.y, 22, INK, bold=True, cspace=0.5, width=R - L)
     d.y += 26
     d.text(f"Reference · {sub['reference']}", L, d.y, 9, MUTED)
-    d.y += 20
+    d.y += 14 if compact else 20
 
     # -- employee info card --
     infoY = d.y
-    infoH = 80
+    infoH = 64 if compact else 80
     d.rect(L, infoY, R - L, infoH, fill=SOFT)
     colW = (R - L) / 4
     cells = [
@@ -582,13 +605,14 @@ def _render_all(d, sub, emp, payload, attachments, suppress_attachments):
         ("PERIOD", _period(sub.get("period"))),
         ("SUBMITTED", _date(sub.get("submitted_at") or datetime.now().isoformat())),
     ]
+    rowGap = 28 if compact else 35
     for i, (lbl, val) in enumerate(cells):
         col, row = i % 4, i // 4
         x = L + col * colW + 10
-        yy = infoY + 10 + row * 35
+        yy = infoY + (8 if compact else 10) + row * rowGap
         d.text(lbl, x, yy, 7, MUTED, bold=True, cspace=1.3)
         d.text(val, x, yy + 12, 10, INK, width=colW - 20)
-    d.y = infoY + infoH + 20
+    d.y = infoY + infoH + (12 if compact else 20)
 
     # -- purpose / project strip --
     pc = sub.get("purpose_category")
@@ -627,20 +651,20 @@ def _render_all(d, sub, emp, payload, attachments, suppress_attachments):
     _BODY.get(ft, lambda d, s, p: None)(d, sub, payload)
 
     # -- total banner --
-    d.need(80)
-    d.y += 12
+    d.need(70 if compact else 80)
+    d.y += 8 if compact else 12
     banY = d.y
-    banH = 56
+    banH = 46 if compact else 56
     total_label = "ADVANCE AMOUNT REQUESTED" if ft == "met_advance" else "TOTAL REIMBURSEMENT CLAIM"
     d.rect(L, banY, R - L, banH, fill=BLUE)
-    d.text(total_label, L + 20, banY + 14, 10, "white", cspace=1.6)
-    d.text(f"₹ {_fmt(sub.get('total_amount'))}", L, banY + 16, 22, "white", bold=True,
+    d.text(total_label, L + 20, banY + (12 if compact else 14), 10, "white", cspace=1.6)
+    d.text(f"₹ {_fmt(sub.get('total_amount'))}", L, banY + (12 if compact else 16), 22, "white", bold=True,
            width=R - L - 20, align="right")
-    d.y = banY + banH + 24
+    d.y = banY + banH + (14 if compact else 24)
 
     # -- signatures --
-    d.need(120)
-    sigY = d.y + 40
+    d.need(84 if compact else 120)
+    sigY = d.y + (18 if compact else 40)
     gap = 24
     sigColW = (R - L - gap * 2) / 3
     status = sub.get("status")
