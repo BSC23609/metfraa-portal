@@ -342,7 +342,7 @@
         <div><label class="text-xs text-metfraa-gray-500 block mb-1">Type</label>
           <select x-model="matMoveForm.type" class="w-full rounded-lg border-metfraa-gray-300 text-sm"><option value="receipt">Receipt (in)</option><option value="issue">Issue (out)</option><option value="usage">Usage (consumed)</option></select></div>
         <div><label class="text-xs text-metfraa-gray-500 block mb-1">Material</label>
-          <select x-model.number="matMoveForm.material_id" class="w-full rounded-lg border-metfraa-gray-300 text-sm"><option value="0">Select…</option><template x-for="m in materials" :key="m.id"><option :value="m.id" x-text="m.name + ' (' + m.unit + ')'"></option></template></select></div>
+          <select x-model.number="matMoveForm.material_id" class="w-full rounded-lg border-metfraa-gray-300 text-sm"><option value="0">Select…</option><template x-for="m in materials" :key="m.id"><option :value="m.id" x-text="m.name + (m.grade?(' · '+m.grade):'') + ' (' + m.unit + ')'"></option></template></select></div>
         <div><label class="text-xs text-metfraa-gray-500 block mb-1">Date</label><input type="date" x-model="matMoveForm.date" class="w-full rounded-lg border-metfraa-gray-300 text-sm"></div>
         <div><label class="text-xs text-metfraa-gray-500 block mb-1">Quantity</label><input type="number" step="any" min="0" x-model.number="matMoveForm.qty" class="w-full rounded-lg border-metfraa-gray-300 text-sm text-right"></div>
         <div><label class="text-xs text-metfraa-gray-500 block mb-1">Ref (DC / invoice)</label><input x-model="matMoveForm.ref" class="w-full rounded-lg border-metfraa-gray-300 text-sm"></div>
@@ -365,7 +365,7 @@
               <td class="px-2 py-1.5" x-text="mv.date"></td>
               <td class="px-2 py-1.5 text-metfraa-gray-600" x-text="mv.site"></td>
               <td class="px-2 py-1.5"><span class="px-1.5 py-0.5 rounded text-[11px] font-bold" :class="{'bg-emerald-50 text-emerald-700':mv.type==='receipt','bg-amber-50 text-amber-700':mv.type==='issue','bg-rose-50 text-rose-700':mv.type==='usage'}" x-text="mv.type"></span></td>
-              <td class="px-2 py-1.5 font-semibold text-metfraa-ink" x-text="mv.material"></td>
+              <td class="px-2 py-1.5 font-semibold text-metfraa-ink"><span x-text="mv.material"></span><span x-show="mv.grade" class="text-metfraa-gray-400 font-normal" x-text="' · '+mv.grade"></span></td>
               <td class="px-2 py-1.5 text-right" x-text="mv.qty + ' ' + mv.unit"></td>
               <td class="px-2 py-1.5 text-metfraa-gray-500" x-text="mv.ref||'—'"></td>
               <td class="px-2 py-1.5 text-metfraa-gray-500" x-text="mv.party||'—'"></td>
@@ -392,13 +392,14 @@
     <div x-show="matSite" class="overflow-x-auto bg-white rounded-xl border border-metfraa-gray-200">
       <table class="w-full text-xs">
         <thead class="bg-metfraa-gray-50 text-metfraa-gray-500"><tr class="text-left">
-          <th class="px-2 py-2 font-semibold">Material</th><th class="px-2 py-2 font-semibold">Unit</th>
+          <th class="px-2 py-2 font-semibold">Material</th><th class="px-2 py-2 font-semibold">Grade / Spec</th><th class="px-2 py-2 font-semibold">Unit</th>
           <th class="px-2 py-2 font-semibold text-right">Received</th><th class="px-2 py-2 font-semibold text-right">Issued</th>
           <th class="px-2 py-2 font-semibold text-right">Used</th><th class="px-2 py-2 font-semibold text-right">On-hand</th></tr></thead>
         <tbody>
           <template x-for="r in matStock" :key="r.material_id">
             <tr class="border-t border-metfraa-gray-100">
               <td class="px-2 py-1.5 font-semibold text-metfraa-ink" x-text="r.material"></td>
+              <td class="px-2 py-1.5 text-metfraa-gray-500" x-text="r.grade||'—'"></td>
               <td class="px-2 py-1.5 text-metfraa-gray-500" x-text="r.unit"></td>
               <td class="px-2 py-1.5 text-right" x-text="r.received"></td>
               <td class="px-2 py-1.5 text-right" x-text="r.issued"></td>
@@ -406,7 +407,7 @@
               <td class="px-2 py-1.5 text-right font-bold" :class="r.on_hand<0?'text-red-600':'text-metfraa-ink'" x-text="r.on_hand"></td>
             </tr>
           </template>
-          <tr x-show="!matStock.length"><td colspan="6" class="px-2 py-4 text-center text-metfraa-gray-400">No stock yet for this site.</td></tr>
+          <tr x-show="!matStock.length"><td colspan="7" class="px-2 py-4 text-center text-metfraa-gray-400">No stock yet for this site.</td></tr>
         </tbody>
       </table>
     </div>
@@ -420,25 +421,47 @@
     </div>
     <template x-if="matMasterForm">
       <div class="bg-white rounded-xl border border-metfraa-gray-200 p-4 mb-4 grid sm:grid-cols-4 gap-3">
-        <div class="sm:col-span-2"><label class="text-xs text-metfraa-gray-500 block mb-1">Name</label><input x-model="matMasterForm.name" class="w-full rounded-lg border-metfraa-gray-300 text-sm"></div>
-        <div><label class="text-xs text-metfraa-gray-500 block mb-1">Unit</label><input x-model="matMasterForm.unit" placeholder="nos / kg / m / bag" class="w-full rounded-lg border-metfraa-gray-300 text-sm"></div>
-        <div><label class="text-xs text-metfraa-gray-500 block mb-1">Category</label><input x-model="matMasterForm.category" class="w-full rounded-lg border-metfraa-gray-300 text-sm"></div>
+        <div><label class="text-xs text-metfraa-gray-500 block mb-1">Type</label>
+          <select x-model="matMasterForm.category" @change="onMatType()" class="w-full rounded-lg border-metfraa-gray-300 text-sm">
+            <option value="Construction material">Construction material</option>
+            <option value="Tools & Plants">Tools &amp; Plants</option>
+          </select></div>
+        <!-- Construction: pick from the standard list -->
+        <template x-if="matMasterForm.category==='Construction material'">
+          <div><label class="text-xs text-metfraa-gray-500 block mb-1">Material</label>
+            <select x-model="matMasterForm._pick" @change="onMatPick()" class="w-full rounded-lg border-metfraa-gray-300 text-sm">
+              <template x-for="c in conMaterials" :key="c"><option :value="c" x-text="c"></option></template>
+              <option value="__other__">Other (add new)…</option>
+            </select></div>
+        </template>
+        <!-- free-text name: Tools & Plants, or Construction "Other" -->
+        <template x-if="matMasterForm.category!=='Construction material' || matMasterForm._pick==='__other__'">
+          <div :class="matMasterForm.category==='Construction material'?'':'sm:col-span-2'"><label class="text-xs text-metfraa-gray-500 block mb-1" x-text="matMasterForm.category==='Construction material'?'New material name':'Material name'"></label><input x-model="matMasterForm.name" placeholder="type the material name" class="w-full rounded-lg border-metfraa-gray-300 text-sm"></div>
+        </template>
+        <!-- Grade / Specification: construction only -->
+        <template x-if="matMasterForm.category==='Construction material'">
+          <div><label class="text-xs text-metfraa-gray-500 block mb-1">Grade / Specification</label><input x-model="matMasterForm.grade" placeholder="e.g. M25, Fe550, 53 Grade" class="w-full rounded-lg border-metfraa-gray-300 text-sm"></div>
+        </template>
+        <div><label class="text-xs text-metfraa-gray-500 block mb-1">UoM</label><input x-model="matMasterForm.unit" list="matUnitList" placeholder="cum / bag / nos / ton / ltr" class="w-full rounded-lg border-metfraa-gray-300 text-sm">
+          <datalist id="matUnitList"><option value="nos"></option><option value="kg"></option><option value="ton"></option><option value="bag"></option><option value="cum"></option><option value="sqm"></option><option value="m"></option><option value="ltr"></option><option value="tanker"></option><option value="brass"></option></datalist></div>
         <div class="sm:col-span-4 flex gap-2 justify-end"><button @click="matMasterForm=null" class="px-3 py-2 rounded-lg border border-metfraa-gray-300 text-sm">Cancel</button><button @click="saveMaterial()" class="px-4 py-2 rounded-lg bg-metfraa-blue text-white text-sm font-bold">Save</button></div>
+        <p class="sm:col-span-4 text-xs text-metfraa-gray-400 -mt-1">Quantities are not set here — log what arrives under Material Management → Movements (Receipt).</p>
       </div>
     </template>
     <div class="overflow-x-auto bg-white rounded-xl border border-metfraa-gray-200">
       <table class="w-full text-xs">
-        <thead class="bg-metfraa-gray-50 text-metfraa-gray-500"><tr class="text-left"><th class="px-2 py-2 font-semibold">Name</th><th class="px-2 py-2 font-semibold">Unit</th><th class="px-2 py-2 font-semibold">Category</th><th class="px-2 py-2 font-semibold"></th></tr></thead>
+        <thead class="bg-metfraa-gray-50 text-metfraa-gray-500"><tr class="text-left"><th class="px-2 py-2 font-semibold">Material</th><th class="px-2 py-2 font-semibold">Type</th><th class="px-2 py-2 font-semibold">Grade / Spec</th><th class="px-2 py-2 font-semibold">UoM</th><th class="px-2 py-2 font-semibold"></th></tr></thead>
         <tbody>
           <template x-for="m in materials" :key="m.id">
             <tr class="border-t border-metfraa-gray-100">
               <td class="px-2 py-1.5 font-semibold text-metfraa-ink" x-text="m.name"></td>
-              <td class="px-2 py-1.5 text-metfraa-gray-500" x-text="m.unit"></td>
               <td class="px-2 py-1.5 text-metfraa-gray-500" x-text="m.category||'—'"></td>
+              <td class="px-2 py-1.5 text-metfraa-gray-500" x-text="m.grade||'—'"></td>
+              <td class="px-2 py-1.5 text-metfraa-gray-500" x-text="m.unit"></td>
               <td class="px-2 py-1.5 text-right whitespace-nowrap" x-show="canEdit"><button @click="editMaterial(m)" class="text-metfraa-blue font-semibold mr-2">Edit</button><button @click="delMaterial(m)" class="text-red-500">Del</button></td>
             </tr>
           </template>
-          <tr x-show="!materials.length"><td colspan="4" class="px-2 py-4 text-center text-metfraa-gray-400">No materials yet. Add one to start.</td></tr>
+          <tr x-show="!materials.length"><td colspan="5" class="px-2 py-4 text-center text-metfraa-gray-400">No materials yet. Add one to start.</td></tr>
         </tbody>
       </table>
     </div>
@@ -2628,11 +2651,16 @@ function siteWorks(){
     },
     // ----- Material Management -----
     async loadMaterials(){ const r=await fetch('/projects/api/materials'); if(!r.ok) return; this.materials=(await r.json()).materials||[]; },
-    startMaterial(){ this.matMasterForm={id:0,name:'',unit:'nos',category:''}; },
-    editMaterial(m){ this.matMasterForm={id:m.id,name:m.name,unit:m.unit,category:m.category}; },
+    conMaterials:['RMC','Bricks','Cement','M-Sand','P-Sand','20mm Metal','TMT','Structural Steel','Water'],
+    conUnit:{'RMC':'cum','Bricks':'nos','Cement':'bag','M-Sand':'cum','P-Sand':'cum','20mm Metal':'cum','TMT':'ton','Structural Steel':'ton','Water':'tanker'},
+    startMaterial(){ this.matMasterForm={id:0,category:'Construction material',_pick:'RMC',name:'RMC',grade:'',unit:'cum'}; },
+    editMaterial(m){ const con=(m.category==='Construction material'); const pick=(con && this.conMaterials.includes(m.name))?m.name:'__other__'; this.matMasterForm={id:m.id,category:m.category||'Construction material',_pick:(con?pick:''),name:m.name,grade:m.grade||'',unit:m.unit||'nos'}; },
+    onMatType(){ const f=this.matMasterForm; if(f.category==='Construction material'){ f._pick='RMC'; f.name='RMC'; f.unit=this.conUnit['RMC']||f.unit; } else { f._pick=''; f.name=''; f.grade=''; } },
+    onMatPick(){ const f=this.matMasterForm; if(f._pick==='__other__'){ f.name=''; } else { f.name=f._pick; if(this.conUnit[f._pick]) f.unit=this.conUnit[f._pick]; } },
     async saveMaterial(){
-      const f=this.matMasterForm; if(!f.name.trim()){ this.say('Enter a name','error'); return; }
-      const r=await fetch('/projects/api/materials',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(f)});
+      const f=this.matMasterForm; if(!f.name||!f.name.trim()){ this.say('Enter the material name','error'); return; }
+      const body={id:f.id,name:f.name.trim(),category:f.category,grade:(f.category==='Construction material'?(f.grade||''):''),unit:f.unit||'nos'};
+      const r=await fetch('/projects/api/materials',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
       const d=await r.json().catch(()=>({})); if(!r.ok){ this.say(d.detail||'Failed','error'); return; }
       this.matMasterForm=null; await this.loadMaterials(); this.say('Saved');
     },

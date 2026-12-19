@@ -3218,9 +3218,9 @@ def api_materials(include_inactive: bool = False,
     if not include_inactive:
         q = q.filter(PWMaterial.active == True)  # noqa: E712
     out = [{"id": m.id, "name": m.name, "unit": m.unit or "nos",
-            "category": m.category or "", "active": bool(m.active),
-            "notes": m.notes or ""}
-           for m in q.order_by(PWMaterial.name).all()]
+            "category": m.category or "", "grade": m.grade or "",
+            "active": bool(m.active), "notes": m.notes or ""}
+           for m in q.order_by(PWMaterial.category, PWMaterial.name).all()]
     return {"materials": out, "can_edit": _can_edit(db, user)}
 
 
@@ -3241,6 +3241,7 @@ async def api_material_save(request: Request,
     m.name = name
     m.unit = (b.get("unit") or "nos").strip()[:24]
     m.category = (b.get("category") or "").strip()[:80]
+    m.grade = (b.get("grade") or "").strip()[:160]
     m.notes = (b.get("notes") or "").strip()[:300]
     if "active" in b:
         m.active = bool(b.get("active"))
@@ -3266,9 +3267,10 @@ def api_material_delete(mid: int, user: Employee = Depends(get_current_user), db
 
 
 def _matmove_json(db, mv, mats, sites):
+    info = mats.get(mv.material_id, ("", "nos", ""))
     return {"id": mv.id, "site_id": mv.site_id, "site": sites.get(mv.site_id, ""),
-            "material_id": mv.material_id, "material": mats.get(mv.material_id, ("", ""))[0],
-            "unit": mats.get(mv.material_id, ("", "nos"))[1],
+            "material_id": mv.material_id, "material": info[0],
+            "unit": info[1], "grade": info[2],
             "date": mv.mdate.isoformat() if mv.mdate else "", "type": mv.move_type,
             "qty": _r2(mv.qty), "ref": mv.ref or "", "party": mv.party or "",
             "rate": _r2(mv.rate), "remark": mv.remark or "", "by": mv.by_name or ""}
@@ -3288,7 +3290,7 @@ def api_mat_moves(site: int = 0, month: str = "", mtype: str = "",
         start = _date(int(y), int(mo), 1)
         end = _date(int(y) + (1 if mo == "12" else 0), 1 if mo == "12" else int(mo) + 1, 1)
         q = q.filter(PWMatMove.mdate >= start, PWMatMove.mdate < end)
-    mats = {m.id: (m.name, m.unit or "nos") for m in db.query(PWMaterial).all()}
+    mats = {m.id: (m.name, m.unit or "nos", m.grade or "") for m in db.query(PWMaterial).all()}
     sites = {s.id: s.name for s in db.query(PWSite).all()}
     rows = [_matmove_json(db, mv, mats, sites)
             for mv in q.order_by(PWMatMove.mdate.desc(), PWMatMove.id.desc()).all()]
@@ -3347,7 +3349,7 @@ def api_mat_stock(site: int = 0,
     _guard(db, user); _ensure()
     if not site:
         return {"stock": []}
-    mats = {m.id: (m.name, m.unit or "nos", m.category or "") for m in db.query(PWMaterial).all()}
+    mats = {m.id: (m.name, m.unit or "nos", m.category or "", m.grade or "") for m in db.query(PWMaterial).all()}
     agg: dict = {}
     for mv in db.query(PWMatMove).filter(PWMatMove.site_id == site).all():
         a = agg.setdefault(mv.material_id, {"recv": 0.0, "issue": 0.0, "use": 0.0})
@@ -3359,8 +3361,8 @@ def api_mat_stock(site: int = 0,
             a["use"] += _num(mv.qty, 0)
     rows = []
     for mid, a in agg.items():
-        nm, unit, cat = mats.get(mid, ("(deleted)", "nos", ""))
-        rows.append({"material_id": mid, "material": nm, "unit": unit, "category": cat,
+        nm, unit, cat, grade = mats.get(mid, ("(deleted)", "nos", "", ""))
+        rows.append({"material_id": mid, "material": nm, "unit": unit, "category": cat, "grade": grade,
                      "received": _r2(a["recv"]), "issued": _r2(a["issue"]),
                      "used": _r2(a["use"]), "on_hand": _r2(a["recv"] - a["issue"])})
     rows.sort(key=lambda r: r["material"])

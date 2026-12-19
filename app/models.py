@@ -2216,7 +2216,8 @@ class PWMaterial(Base):
     id = Column(Integer, primary_key=True)
     name = Column(String(160), nullable=False)
     unit = Column(String(24), default="nos")      # nos, kg, m, bag, ltr, cum ...
-    category = Column(String(80))
+    category = Column(String(80))                 # 'Construction material' | 'Tools & Plants'
+    grade = Column(String(160))                   # grade / specification (construction materials)
     active = Column(Boolean, default=True)
     notes = Column(String(300))
     created_at = Column(DateTime, default=datetime.utcnow)
