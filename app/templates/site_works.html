@@ -7,39 +7,77 @@
 
   <div class="mb-8">
     <div class="lbl mb-2">Metfraa Portal</div>
-    <h1 class="display display-xl text-4xl text-metfraa-ink leading-none" x-text="wagesOnly ? 'Daily Wages' : 'Project Operations'"></h1>
+    <h1 class="display display-xl text-4xl text-metfraa-ink leading-none" x-text="wagesOnly ? 'Daily Wages' : 'Project Management'"></h1>
     <div class="flex items-center gap-3 mt-3">
       <span class="h-px w-10 bg-metfraa-blue"></span>
-      <p class="text-sm text-metfraa-gray-500" x-text="wagesOnly ? 'Contractor bills, weekly payment run, outstanding and vendors.' : 'Civil &amp; PEB project management.'"></p>
+      <p class="text-sm text-metfraa-gray-500" x-text="wagesOnly ? 'Contractor bills, weekly payment run, outstanding and vendors.' : 'Civil, daily wages, materials, machinery, PEB and site expenditures.'"></p>
     </div>
   </div>
 
-  <!-- Landing: module blocks -->
-  <div x-show="view==='landing'" class="grid sm:grid-cols-2 gap-5 mt-2">
-    <button @click="openModule('mgmt')" class="group text-left bg-white rounded-2xl border border-metfraa-gray-200 hover:border-metfraa-blue hover:shadow-lg transition p-7">
-      <div class="w-12 h-12 rounded-xl bg-metfraa-blue/10 text-metfraa-blue flex items-center justify-center mb-4">
-        <svg xmlns="http://www.w3.org/2000/svg" class="w-7 h-7" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M3 21h18M5 21V7l7-4 7 4v14M9 9h.01M9 13h.01M9 17h.01M15 9h.01M15 13h.01M15 17h.01"/></svg>
+  <!-- Landing: sub-module blocks -->
+  <div x-show="view==='landing'" class="grid sm:grid-cols-2 lg:grid-cols-3 gap-5 mt-2">
+    <!-- Civil -->
+    <button @click="openModule('mgmt')" class="group text-left bg-white rounded-2xl border border-metfraa-gray-200 hover:border-metfraa-blue hover:shadow-lg transition p-6">
+      <div class="w-11 h-11 rounded-xl bg-metfraa-blue/10 text-metfraa-blue flex items-center justify-center mb-3">
+        <svg xmlns="http://www.w3.org/2000/svg" class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M3 21h18M5 21V7l7-4 7 4v14M9 9h.01M9 13h.01M9 17h.01M15 9h.01M15 13h.01M15 17h.01"/></svg>
       </div>
-      <div class="text-xl font-bold text-metfraa-ink group-hover:text-metfraa-blue">Project Management — Civil</div>
-      <p class="text-sm text-metfraa-gray-500 mt-2 leading-relaxed">Civil works: site board, mobilisation, daily reports, labour register, measurements, JMR, RA bills, BOQ &amp; rates, and setup.</p>
-      <div class="mt-4 inline-flex items-center gap-1 text-sm font-bold text-metfraa-blue">Open <span class="group-hover:translate-x-0.5 transition">&rarr;</span></div>
+      <div class="text-lg font-bold text-metfraa-ink group-hover:text-metfraa-blue">Civil</div>
+      <p class="text-sm text-metfraa-gray-500 mt-1.5 leading-relaxed">Site board, mobilisation, daily reports, attendance, labour register, measurements, JMR, RA bills, BOQ &amp; rates.</p>
+      <div class="mt-3 inline-flex items-center gap-1 text-sm font-bold text-metfraa-blue">Open <span class="group-hover:translate-x-0.5 transition">&rarr;</span></div>
     </button>
-    <a x-show="showPeb" href="/project-ops/" class="group text-left bg-white rounded-2xl border border-metfraa-gray-200 hover:border-metfraa-blue hover:shadow-lg transition p-7 block">
-      <div class="w-12 h-12 rounded-xl bg-metfraa-blue/10 text-metfraa-blue flex items-center justify-center mb-4">
-        <svg xmlns="http://www.w3.org/2000/svg" class="w-7 h-7" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0H5m14 0h2m-2 0h-4m-6 0H3m2 0h4M9 7h1m-1 4h1m4-4h1m-1 4h1m-6 8v-4a1 1 0 011-1h2a1 1 0 011 1v4"/></svg>
+    <!-- Daily Wages -->
+    <button @click="openModule('wages')" class="group text-left bg-white rounded-2xl border border-metfraa-gray-200 hover:border-metfraa-blue hover:shadow-lg transition p-6">
+      <div class="w-11 h-11 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center mb-3">
+        <svg xmlns="http://www.w3.org/2000/svg" class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
       </div>
-      <div class="text-xl font-bold text-metfraa-ink group-hover:text-metfraa-blue">Project Management — PEB</div>
-      <p class="text-sm text-metfraa-gray-500 mt-2 leading-relaxed">PEB erection sites: contractor attendance, overtime, work progress and daily reports.</p>
-      <div class="mt-4 inline-flex items-center gap-1 text-sm font-bold text-metfraa-blue">Open <span class="group-hover:translate-x-0.5 transition">&rarr;</span></div>
+      <div class="text-lg font-bold text-metfraa-ink group-hover:text-metfraa-blue">Daily Wages</div>
+      <p class="text-sm text-metfraa-gray-500 mt-1.5 leading-relaxed">Contractor attendance, Fri–Thu weekly payment run, verify &amp; approve to Accounts, outstanding and rates.</p>
+      <div class="mt-3 inline-flex items-center gap-1 text-sm font-bold text-metfraa-blue">Open <span class="group-hover:translate-x-0.5 transition">&rarr;</span></div>
+    </button>
+    <!-- Material Management -->
+    <button @click="openModule('material')" class="group text-left bg-white rounded-2xl border border-metfraa-gray-200 hover:border-metfraa-blue hover:shadow-lg transition p-6">
+      <div class="w-11 h-11 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center mb-3">
+        <svg xmlns="http://www.w3.org/2000/svg" class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4"/></svg>
+      </div>
+      <div class="text-lg font-bold text-metfraa-ink group-hover:text-metfraa-blue">Material Management</div>
+      <p class="text-sm text-metfraa-gray-500 mt-1.5 leading-relaxed">Receipt, issue and usage of materials at site, with a running stock balance per material.</p>
+      <div class="mt-3 inline-flex items-center gap-1 text-sm font-bold text-metfraa-blue">Open <span class="group-hover:translate-x-0.5 transition">&rarr;</span></div>
+    </button>
+    <!-- Hiring Machineries -->
+    <button @click="openModule('machinery')" class="group text-left bg-white rounded-2xl border border-metfraa-gray-200 hover:border-metfraa-blue hover:shadow-lg transition p-6">
+      <div class="w-11 h-11 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center mb-3">
+        <svg xmlns="http://www.w3.org/2000/svg" class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/><path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
+      </div>
+      <div class="text-lg font-bold text-metfraa-ink group-hover:text-metfraa-blue">Hiring Machineries</div>
+      <p class="text-sm text-metfraa-gray-500 mt-1.5 leading-relaxed">Daily usage log of hired machinery per site, with hire bills verified and approved to Accounts.</p>
+      <div class="mt-3 inline-flex items-center gap-1 text-sm font-bold text-metfraa-blue">Open <span class="group-hover:translate-x-0.5 transition">&rarr;</span></div>
+    </button>
+    <!-- PEB (legacy module) -->
+    <a href="/project-ops/" class="group text-left bg-white rounded-2xl border border-metfraa-gray-200 hover:border-metfraa-blue hover:shadow-lg transition p-6 block">
+      <div class="w-11 h-11 rounded-xl bg-metfraa-blue/10 text-metfraa-blue flex items-center justify-center mb-3">
+        <svg xmlns="http://www.w3.org/2000/svg" class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0H5m14 0h2m-2 0h-4m-6 0H3m2 0h4M9 7h1m-1 4h1m4-4h1m-1 4h1m-6 8v-4a1 1 0 011-1h2a1 1 0 011 1v4"/></svg>
+      </div>
+      <div class="text-lg font-bold text-metfraa-ink group-hover:text-metfraa-blue">PEB</div>
+      <p class="text-sm text-metfraa-gray-500 mt-1.5 leading-relaxed">PEB erection sites: contractor attendance, overtime, work progress and daily reports.</p>
+      <div class="mt-3 inline-flex items-center gap-1 text-sm font-bold text-metfraa-blue">Open <span class="group-hover:translate-x-0.5 transition">&rarr;</span></div>
     </a>
+    <!-- Misc Site Expenditures -->
+    <button @click="openModule('misc')" class="group text-left bg-white rounded-2xl border border-metfraa-gray-200 hover:border-metfraa-blue hover:shadow-lg transition p-6">
+      <div class="w-11 h-11 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center mb-3">
+        <svg xmlns="http://www.w3.org/2000/svg" class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M9 7h6m0 10v-3m-3 3h.01M9 17h.01M9 14h.01M12 14h.01M15 11h.01M12 11h.01M9 11h.01M7 21h10a2 2 0 002-2V5a2 2 0 00-2-2H7a2 2 0 00-2 2v14a2 2 0 002 2z"/></svg>
+      </div>
+      <div class="text-lg font-bold text-metfraa-ink group-hover:text-metfraa-blue">Misc Site Expenditures</div>
+      <p class="text-sm text-metfraa-gray-500 mt-1.5 leading-relaxed">One-off site expenses logged per site, verified and approved to Accounts for payment.</p>
+      <div class="mt-3 inline-flex items-center gap-1 text-sm font-bold text-metfraa-blue">Open <span class="group-hover:translate-x-0.5 transition">&rarr;</span></div>
+    </button>
   </div>
 
   <!-- Module header + tabs -->
   <div x-show="view==='module'">
     <div class="flex items-center gap-3 mb-4">
-      <button @click="backOut()" class="inline-flex items-center gap-1 text-sm font-semibold text-metfraa-gray-500 hover:text-metfraa-ink" x-text="wagesOnly ? '← Home' : '← Project Operations'"></button>
+      <button @click="backOut()" class="inline-flex items-center gap-1 text-sm font-semibold text-metfraa-gray-500 hover:text-metfraa-ink" x-text="wagesOnly ? '← Home' : '← Project Management'"></button>
       <template x-if="!wagesOnly"><span class="text-metfraa-gray-300">/</span></template>
-      <span class="text-sm font-bold text-metfraa-ink" x-text="mode==='wages'?'Daily Wages':'Project Management — Civil'"></span>
+      <span class="text-sm font-bold text-metfraa-ink" x-text="subLabel"></span>
     </div>
     <div class="flex gap-1 mb-6 border-b border-metfraa-gray-200 flex-wrap">
       <template x-for="t in tabs" :key="t.id">
@@ -49,6 +87,15 @@
       </template>
     </div>
   </div>
+
+  <!-- ============ NEW SUB-MODULES (placeholders — filled in upcoming pushes) ============ -->
+  <template x-if="['mat_moves','mat_stock','mat_master','mac_usage','mac_pay','mac_master','misc_log','misc_pay'].includes(tab)">
+    <div class="bg-white rounded-2xl border border-metfraa-gray-200 p-10 text-center">
+      <div class="text-lg font-bold text-metfraa-ink mb-1" x-text="subLabel"></div>
+      <p class="text-sm text-metfraa-gray-500">This section is being built and will be available shortly.</p>
+      <p class="text-xs text-metfraa-gray-400 mt-2" x-text="'Tab: ' + (tabs.find(t=>t.id===tab)?.label || tab)"></p>
+    </div>
+  </template>
 
   <!-- ============ SITES ============ -->
   <div x-show="tab === 'sites'">
@@ -1757,12 +1804,17 @@ function siteWorks(){
     view:'landing', mode:'mgmt',
     wagesOnly: (typeof window!=='undefined' && window.__WAGES_ONLY__===true),
     showPeb: (typeof window==='undefined' || window.__SHOW_PEB__!==false),
-    openModule(m){ this.view='module'; this.mode=m; const t=(m==='wages'?'payrun':'board'); if(this.tab===t){ this.onTab(t); } else { this.tab=t; } },
+    _defaultTab:{mgmt:'board', wages:'payrun', material:'mat_moves', machinery:'mac_usage', misc:'misc_log'},
+    openModule(m){ this.view='module'; this.mode=m; const t=this._defaultTab[m]||'board'; if(this.tab===t){ this.onTab(t); } else { this.tab=t; } },
     backToLanding(){ this.view='landing'; this.tab=''; },
     backOut(){ if(this.wagesOnly){ window.location.href='/'; } else { this.backToLanding(); } },
+    get subLabel(){ return {mgmt:'Civil', wages:'Daily Wages', material:'Material Management', machinery:'Hiring Machineries', misc:'Misc Site Expenditures'}[this.mode] || 'Civil'; },
     mgmtTabs:[{id:'board',label:'Site board'},{id:'mob',label:'Mobilisation'},{id:'daily',label:'Daily report'},{id:'cattn',label:'Attendance'},{id:'labreg',label:'Labour register'},{id:'meas',label:'Measurements'},{id:'jmr',label:'JMR'},{id:'bills',label:'RA Bills'},{id:'boq',label:'BOQ & Rates'},{id:'sites',label:'Sites'},{id:'setup',label:'Setup'}],
     wageTabs:[{id:'payrun',label:'Weekly Payment'},{id:'bills',label:'Bills'},{id:'attn',label:'Attendance'},{id:'outstanding',label:'Outstanding'},{id:'vendors',label:'Contractors & Vendors'},{id:'rates',label:'Rates'},{id:'setup',label:'Setup'}],
-    get tabs(){ return this.mode==='wages' ? this.wageTabs : this.mgmtTabs; },
+    materialTabs:[{id:'mat_moves',label:'Movements'},{id:'mat_stock',label:'Stock balance'},{id:'mat_master',label:'Materials'}],
+    machineryTabs:[{id:'mac_usage',label:'Daily usage'},{id:'mac_pay',label:'Hire payment'},{id:'mac_master',label:'Machines'}],
+    miscTabs:[{id:'misc_log',label:'Expenses'},{id:'misc_pay',label:'Payment'}],
+    get tabs(){ return {wages:this.wageTabs, material:this.materialTabs, machinery:this.machineryTabs, misc:this.miscTabs}[this.mode] || this.mgmtTabs; },
     setMode(m){ this.mode=m; this.tab = (m==='wages' ? 'payrun' : 'board'); },
     tab:'', sites:[], canEdit:false, showClosed:false,
     drawer:false, form:{},
