@@ -3868,3 +3868,30 @@ def api_projects_reset(user: Employee = Depends(get_current_user), db: Session =
                 added["rates"] += 1
     db.commit()
     return {"ok": True, "wiped": wiped, "added": added, "missing_sites": missing_sites}
+
+
+# Standard hired-machinery list (one-click seed for the Machines master)
+_MACHINE_DEFAULTS = [
+    "JCB / Backhoe", "Excavator", "Hydra crane", "Mobile crane", "Transit mixer",
+    "Concrete pump", "Needle vibrator", "Plate compactor", "Roller",
+    "Boom lift / Manlift", "Welding machine", "DG set", "Tractor / Tipper",
+    "Water pump", "Farmwork Materials",
+]
+
+
+@router.post("/api/machines/seed-defaults")
+def api_machines_seed_defaults(user: Employee = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Add the standard hired-machinery list. Idempotent — skips names already present."""
+    _guard(db, user); _ensure()
+    if not _can_edit(db, user):
+        raise HTTPException(status_code=403, detail="Read-only access")
+    existing = {(m.name or "").strip().lower() for m in db.query(PWMachine).all()}
+    added = 0
+    for nm in _MACHINE_DEFAULTS:
+        if nm.strip().lower() in existing:
+            continue
+        db.add(PWMachine(name=nm, vtype="machinery") if hasattr(PWMachine, "vtype")
+               else PWMachine(name=nm))
+        added += 1
+    db.commit()
+    return {"ok": True, "added": added, "skipped": len(_MACHINE_DEFAULTS) - added}

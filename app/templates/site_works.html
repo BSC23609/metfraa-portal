@@ -197,7 +197,10 @@
   <div x-show="tab === 'mac_master'">
     <div class="flex items-center justify-between mb-4">
       <div class="lbl">Machines <span class="text-metfraa-gray-400 font-normal" x-text="'· ' + machines.length"></span></div>
-      <button x-show="canEdit" @click="startMachine()" class="px-4 py-2 rounded-lg bg-metfraa-blue text-white text-xs font-bold">+ Add machine</button>
+      <div class="flex items-center gap-2">
+        <button x-show="canEdit" @click="seedMachines()" :disabled="macBusy" class="px-3 py-2 rounded-lg border border-metfraa-gray-300 text-xs font-semibold" x-text="macBusy?'Adding…':'+ Add standard list'"></button>
+        <button x-show="canEdit" @click="startMachine()" class="px-4 py-2 rounded-lg bg-metfraa-blue text-white text-xs font-bold">+ Add machine</button>
+      </div>
     </div>
     <template x-if="machineForm">
       <div class="bg-white rounded-xl border border-metfraa-gray-200 p-4 mb-4 grid sm:grid-cols-4 gap-3">
@@ -2626,6 +2629,7 @@ function siteWorks(){
       finally{ this.miscBusy=false; } },
     // ----- Hiring Machineries -----
     async loadMachines(){ const r=await fetch('/projects/api/machines'); if(!r.ok) return; this.machines=(await r.json()).machines||[]; },
+    async seedMachines(){ this.macBusy=true; try{ const r=await fetch('/projects/api/machines/seed-defaults',{method:'POST'}); const d=await r.json().catch(()=>({})); if(!r.ok){ this.say(d.detail||'Failed','error'); return; } await this.loadMachines(); this.say('Added '+d.added+' machines'+(d.skipped?(' · '+d.skipped+' already there'):'')); } finally{ this.macBusy=false; } },
     startMachine(){ this.machineForm={id:0,name:'',mtype:'',vendor:''}; },
     editMachine(m){ this.machineForm={id:m.id,name:m.name,mtype:m.mtype,vendor:m.vendor}; },
     async saveMachine(){ const f=this.machineForm; if(!f.name.trim()){ this.say('Enter a name','error'); return; }
