@@ -2605,8 +2605,10 @@ def api_attn_setup(site: int | None = None, module: str = "peb",
         for r in db.query(PWVendorRate).filter(PWVendorRate.site_id == site).all():
             rate_map.setdefault(r.vendor_id, {})[r.category] = r.rate or 0
     vendors = db.query(PWVendor).filter(PWVendor.active == True).order_by(PWVendor.name).all()  # noqa: E712
-    if module == "peb" and site and modes:
-        # PEB: only contractors actually assigned to the site (with rates)
+    # Contractors and rates are shared across Civil and PEB (most contractors do
+    # both). Show the site's assigned contractors for either section; fall back to
+    # all active vendors only when the site has none assigned yet.
+    if site and modes:
         vids = set(modes.keys())
         contractors = [v for v in vendors if v.id in vids]
     else:
