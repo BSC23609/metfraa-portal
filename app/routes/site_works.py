@@ -21,7 +21,8 @@ from ..models import (Employee, PWSite, PWBoqItem, PWJmr, PWMeasurement,
                       PWBill, PWBillLine, PWGang, PWWorker, PWAttendance,
                       PWAdvance, PWPayRun, PWConfig, PWDpr, PWChk,
                       PWVendor, PWConBill, PWPayApproval, PWManpower, PWSiteVendor, PWVendorRate, PWAttn,
-                      PWPayWeek, PWPayLine)
+                      PWPayWeek, PWPayLine,
+                      PWMaterial, PWMatMove, PWMachine, PWMacUsage, PWMacBill, PWMiscExp)
 
 router = APIRouter(prefix="/projects", tags=["site-works"])
 log = logging.getLogger("site_works")
@@ -38,7 +39,8 @@ def _ensure():
     for m in (PWSite, PWBoqItem, PWJmr, PWMeasurement, PWBill, PWBillLine,
               PWGang, PWWorker, PWAttendance, PWAdvance, PWPayRun,
               PWConfig, PWDpr, PWChk, PWVendor, PWConBill, PWPayApproval, PWManpower, PWSiteVendor, PWVendorRate, PWAttn,
-              PWPayWeek, PWPayLine):
+              PWPayWeek, PWPayLine,
+              PWMaterial, PWMatMove, PWMachine, PWMacUsage, PWMacBill, PWMiscExp):
         try:
             m.__table__.create(bind=engine, checkfirst=True)
         except Exception as e:  # pragma: no cover
@@ -3165,3 +3167,167 @@ def api_payweek_reopen(wid: int, user: Employee = Depends(get_current_user),
     w.verified_at = w.approved_at = w.sent_at = None
     db.commit()
     return {"ok": True, "week": _payweek_json(db, w)}
+
+
+# ==================================================================
+# Material Management  (receipt / issue / usage + running balance)
+# ==================================================================
+
+_MAT_TYPES = ("receipt", "issue", "usage")
+
+
+@router.get("/api/materials")
+def api_materials(include_inactive: bool = False,
+                  user: Employee = Depends(get_current_user), db: Session = Depends(get_db)):
+    _guard(db, user); _ensure()
+    q = db.query(PWMaterial)
+    if not include_inactive:
+        q = q.filter(PWMaterial.active == True)  # noqa: E712
+    out = [{"id": m.id, "name": m.name, "unit": m.unit or "nos",
+            "category": m.category or "", "active": bool(m.active),
+            "notes": m.notes or ""}
+           for m in q.order_by(PWMaterial.name).all()]
+    return {"materials": out, "can_edit": _can_edit(db, user)}
+
+
+@router.post("/api/materials")
+async def api_material_save(request: Request,
+                           user: Employee = Depends(get_current_user), db: Session = Depends(get_db)):
+    _guard(db, user); _ensure()
+    if not _can_edit(db, user):
+        raise HTTPException(status_code=403, detail="Read-only access")
+    b = await request.json()
+    mid = int(b.get("id") or 0)
+    name = (b.get("name") or "").strip()
+    if not name:
+        raise HTTPException(status_code=400, detail="Material name is required")
+    m = db.query(PWMaterial).filter(PWMaterial.id == mid).first() if mid else None
+    if not m:
+        m = PWMaterial(name=name); db.add(m)
+    m.name = name
+    m.unit = (b.get("unit") or "nos").strip()[:24]
+    m.category = (b.get("category") or "").strip()[:80]
+    m.notes = (b.get("notes") or "").strip()[:300]
+    if "active" in b:
+        m.active = bool(b.get("active"))
+    db.commit()
+    return {"ok": True, "id": m.id}
+
+
+@router.delete("/api/materials/{mid}")
+def api_material_delete(mid: int, user: Employee = Depends(get_current_user), db: Session = Depends(get_db)):
+    _guard(db, user); _ensure()
+    if not _can_edit(db, user):
+        raise HTTPException(status_code=403, detail="Read-only access")
+    m = db.query(PWMaterial).filter(PWMaterial.id == mid).first()
+    if m:
+        # if it has movements, deactivate instead of hard delete
+        used = db.query(PWMatMove).filter(PWMatMove.material_id == mid).count()
+        if used:
+            m.active = False
+        else:
+            db.delete(m)
+        db.commit()
+    return {"ok": True}
+
+
+def _matmove_json(db, mv, mats, sites):
+    return {"id": mv.id, "site_id": mv.site_id, "site": sites.get(mv.site_id, ""),
+            "material_id": mv.material_id, "material": mats.get(mv.material_id, ("", ""))[0],
+            "unit": mats.get(mv.material_id, ("", "nos"))[1],
+            "date": mv.mdate.isoformat() if mv.mdate else "", "type": mv.move_type,
+            "qty": _r2(mv.qty), "ref": mv.ref or "", "party": mv.party or "",
+            "rate": _r2(mv.rate), "remark": mv.remark or "", "by": mv.by_name or ""}
+
+
+@router.get("/api/mat-moves")
+def api_mat_moves(site: int = 0, month: str = "", mtype: str = "",
+                  user: Employee = Depends(get_current_user), db: Session = Depends(get_db)):
+    _guard(db, user); _ensure()
+    q = db.query(PWMatMove)
+    if site:
+        q = q.filter(PWMatMove.site_id == site)
+    if mtype in _MAT_TYPES:
+        q = q.filter(PWMatMove.move_type == mtype)
+    if month and re.match(r"^\d{4}-\d{2}$", month):
+        y, mo = month.split("-")
+        start = _date(int(y), int(mo), 1)
+        end = _date(int(y) + (1 if mo == "12" else 0), 1 if mo == "12" else int(mo) + 1, 1)
+        q = q.filter(PWMatMove.mdate >= start, PWMatMove.mdate < end)
+    mats = {m.id: (m.name, m.unit or "nos") for m in db.query(PWMaterial).all()}
+    sites = {s.id: s.name for s in db.query(PWSite).all()}
+    rows = [_matmove_json(db, mv, mats, sites)
+            for mv in q.order_by(PWMatMove.mdate.desc(), PWMatMove.id.desc()).all()]
+    return {"moves": rows, "can_edit": _can_edit(db, user)}
+
+
+@router.post("/api/mat-moves")
+async def api_mat_move_save(request: Request,
+                           user: Employee = Depends(get_current_user), db: Session = Depends(get_db)):
+    _guard(db, user); _ensure()
+    if not _can_edit(db, user):
+        raise HTTPException(status_code=403, detail="Read-only access")
+    b = await request.json()
+    mid = int(b.get("id") or 0)
+    site_id = int(b.get("site_id") or 0)
+    material_id = int(b.get("material_id") or 0)
+    mtype = (b.get("type") or "receipt").strip()
+    if mtype not in _MAT_TYPES:
+        raise HTTPException(status_code=400, detail="Invalid movement type")
+    if not site_id or not material_id:
+        raise HTTPException(status_code=400, detail="Site and material are required")
+    qty = _num(b.get("qty"), 0)
+    if qty <= 0:
+        raise HTTPException(status_code=400, detail="Enter a quantity")
+    mv = db.query(PWMatMove).filter(PWMatMove.id == mid).first() if mid else None
+    if not mv:
+        mv = PWMatMove(site_id=site_id, material_id=material_id); db.add(mv)
+    mv.site_id = site_id; mv.material_id = material_id; mv.move_type = mtype
+    mv.mdate = _parse_date(b.get("date")) if b.get("date") else _date.today()
+    mv.qty = qty
+    mv.ref = (b.get("ref") or "").strip()[:120]
+    mv.party = (b.get("party") or "").strip()[:160]
+    mv.rate = _num(b.get("rate"), 0)
+    mv.remark = (b.get("remark") or "").strip()[:300]
+    mv.by_id = user.id
+    mv.by_name = getattr(user, "name", None) or getattr(user, "email", "") or ""
+    db.commit()
+    return {"ok": True, "id": mv.id}
+
+
+@router.delete("/api/mat-moves/{mv_id}")
+def api_mat_move_delete(mv_id: int, user: Employee = Depends(get_current_user), db: Session = Depends(get_db)):
+    _guard(db, user); _ensure()
+    if not _can_edit(db, user):
+        raise HTTPException(status_code=403, detail="Read-only access")
+    mv = db.query(PWMatMove).filter(PWMatMove.id == mv_id).first()
+    if mv:
+        db.delete(mv); db.commit()
+    return {"ok": True}
+
+
+@router.get("/api/mat-stock")
+def api_mat_stock(site: int = 0,
+                  user: Employee = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Per-material balance for a site: received, issued, used, on-hand (recv-issued)."""
+    _guard(db, user); _ensure()
+    if not site:
+        return {"stock": []}
+    mats = {m.id: (m.name, m.unit or "nos", m.category or "") for m in db.query(PWMaterial).all()}
+    agg: dict = {}
+    for mv in db.query(PWMatMove).filter(PWMatMove.site_id == site).all():
+        a = agg.setdefault(mv.material_id, {"recv": 0.0, "issue": 0.0, "use": 0.0})
+        if mv.move_type == "receipt":
+            a["recv"] += _num(mv.qty, 0)
+        elif mv.move_type == "issue":
+            a["issue"] += _num(mv.qty, 0)
+        elif mv.move_type == "usage":
+            a["use"] += _num(mv.qty, 0)
+    rows = []
+    for mid, a in agg.items():
+        nm, unit, cat = mats.get(mid, ("(deleted)", "nos", ""))
+        rows.append({"material_id": mid, "material": nm, "unit": unit, "category": cat,
+                     "received": _r2(a["recv"]), "issued": _r2(a["issue"]),
+                     "used": _r2(a["use"]), "on_hand": _r2(a["recv"] - a["issue"])})
+    rows.sort(key=lambda r: r["material"])
+    return {"stock": rows}

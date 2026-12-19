@@ -2204,3 +2204,116 @@ class PWPayLine(Base):
     tds_pct = Column(Float, default=1)
     note = Column(String(300))
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+
+# ==================================================================
+# Project Management — new sub-modules (Material, Machinery, Misc)
+# ==================================================================
+
+class PWMaterial(Base):
+    """Material master (common across sites)."""
+    __tablename__ = "pw_materials"
+    id = Column(Integer, primary_key=True)
+    name = Column(String(160), nullable=False)
+    unit = Column(String(24), default="nos")      # nos, kg, m, bag, ltr, cum ...
+    category = Column(String(80))
+    active = Column(Boolean, default=True)
+    notes = Column(String(300))
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+
+class PWMatMove(Base):
+    """A material movement at a site: receipt (+stock), issue (-stock) or usage
+    (consumption). On-hand = receipts - issues."""
+    __tablename__ = "pw_mat_moves"
+    id = Column(Integer, primary_key=True)
+    site_id = Column(Integer, ForeignKey("pw_sites.id"), index=True, nullable=False)
+    material_id = Column(Integer, ForeignKey("pw_materials.id"), index=True, nullable=False)
+    mdate = Column(Date, index=True, nullable=False)
+    move_type = Column(String(10), default="receipt")   # receipt | issue | usage
+    qty = Column(Float, default=0)
+    ref = Column(String(120))          # DC / invoice / indent no
+    party = Column(String(160))        # supplier (receipt) or work-area / gang (issue/usage)
+    rate = Column(Float, default=0)    # optional, for valuation
+    remark = Column(String(300))
+    by_id = Column(Integer)
+    by_name = Column(String(160))
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+
+class PWMachine(Base):
+    """Hired machinery master (common across sites)."""
+    __tablename__ = "pw_machines"
+    id = Column(Integer, primary_key=True)
+    name = Column(String(160), nullable=False)    # e.g. JCB, Crane 20T, Hydra
+    mtype = Column(String(80))
+    vendor = Column(String(160))                  # whom it is hired from
+    day_rate = Column(Float, default=0)           # informational
+    rate_basis = Column(String(20), default="day")  # day | hour | shift
+    active = Column(Boolean, default=True)
+    notes = Column(String(300))
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+
+class PWMacUsage(Base):
+    """Daily machinery usage log at a site (log only — no computed amount)."""
+    __tablename__ = "pw_mac_usage"
+    id = Column(Integer, primary_key=True)
+    site_id = Column(Integer, ForeignKey("pw_sites.id"), index=True, nullable=False)
+    machine_id = Column(Integer, ForeignKey("pw_machines.id"), index=True, nullable=False)
+    udate = Column(Date, index=True, nullable=False)
+    qty = Column(Float, default=0)             # days / hours / shifts used
+    basis = Column(String(20), default="day")
+    meter_start = Column(Float)
+    meter_end = Column(Float)
+    operator = Column(String(160))
+    remark = Column(String(300))
+    by_id = Column(Integer)
+    by_name = Column(String(160))
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+
+class PWMacBill(Base):
+    """A machinery hire bill (amount entered manually) going through the
+    verify -> approve -> email-Accounts chain."""
+    __tablename__ = "pw_mac_bills"
+    id = Column(Integer, primary_key=True)
+    site_id = Column(Integer, ForeignKey("pw_sites.id"), index=True, nullable=False)
+    machine_id = Column(Integer, ForeignKey("pw_machines.id"))
+    vendor = Column(String(160))
+    bill_no = Column(String(120))
+    bill_date = Column(Date, index=True)
+    period_from = Column(Date)
+    period_to = Column(Date)
+    amount = Column(Float, default=0)          # manual
+    remark = Column(String(400))
+    status = Column(String(20), default="draft")   # draft|verified|approved|sent
+    verified_by_id = Column(Integer); verified_by_name = Column(String(160)); verified_at = Column(DateTime)
+    approved_by_id = Column(Integer); approved_by_name = Column(String(160)); approved_at = Column(DateTime)
+    sent_at = Column(DateTime)
+    by_id = Column(Integer); by_name = Column(String(160))
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+
+class PWMiscExp(Base):
+    """A miscellaneous site expenditure going through the verify -> approve ->
+    email-Accounts chain."""
+    __tablename__ = "pw_misc_exp"
+    id = Column(Integer, primary_key=True)
+    site_id = Column(Integer, ForeignKey("pw_sites.id"), index=True, nullable=False)
+    edate = Column(Date, index=True, nullable=False)
+    category = Column(String(80))              # food, transport, consumables, other ...
+    description = Column(String(400))
+    amount = Column(Float, default=0)
+    paid_to = Column(String(160))
+    bill_ref = Column(String(120))
+    status = Column(String(20), default="draft")   # draft|verified|approved|sent
+    verified_by_id = Column(Integer); verified_by_name = Column(String(160)); verified_at = Column(DateTime)
+    approved_by_id = Column(Integer); approved_by_name = Column(String(160)); approved_at = Column(DateTime)
+    sent_at = Column(DateTime)
+    by_id = Column(Integer); by_name = Column(String(160))
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)

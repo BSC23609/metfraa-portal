@@ -89,13 +89,136 @@
   </div>
 
   <!-- ============ NEW SUB-MODULES (placeholders — filled in upcoming pushes) ============ -->
-  <template x-if="['mat_moves','mat_stock','mat_master','mac_usage','mac_pay','mac_master','misc_log','misc_pay'].includes(tab)">
+  <template x-if="['mac_usage','mac_pay','mac_master','misc_log','misc_pay'].includes(tab)">
     <div class="bg-white rounded-2xl border border-metfraa-gray-200 p-10 text-center">
       <div class="text-lg font-bold text-metfraa-ink mb-1" x-text="subLabel"></div>
       <p class="text-sm text-metfraa-gray-500">This section is being built and will be available shortly.</p>
       <p class="text-xs text-metfraa-gray-400 mt-2" x-text="'Tab: ' + (tabs.find(t=>t.id===tab)?.label || tab)"></p>
     </div>
   </template>
+
+  <!-- ============ MATERIAL MANAGEMENT ============ -->
+  <!-- Movements -->
+  <div x-show="tab === 'mat_moves'">
+    <div class="flex flex-wrap items-center gap-3 mb-4">
+      <select x-model.number="matSite" @change="loadMatMoves()" class="rounded-lg border-metfraa-gray-300 text-sm">
+        <option value="0">Select site…</option>
+        <template x-for="s in sites" :key="s.id"><option :value="s.id" x-text="s.name"></option></template>
+      </select>
+      <input type="month" x-model="matMonth" @change="loadMatMoves()" class="rounded-lg border-metfraa-gray-300 text-sm">
+      <select x-model="matType" @change="loadMatMoves()" class="rounded-lg border-metfraa-gray-300 text-sm">
+        <option value="">All types</option><option value="receipt">Receipt</option><option value="issue">Issue</option><option value="usage">Usage</option>
+      </select>
+      <div class="flex-1"></div>
+      <button x-show="canEdit && matSite" @click="startMatMove()" class="px-4 py-2 rounded-lg bg-metfraa-blue text-white text-xs font-bold">+ Add movement</button>
+    </div>
+
+    <template x-if="matMoveForm">
+      <div class="bg-white rounded-xl border border-metfraa-gray-200 p-4 mb-4 grid sm:grid-cols-4 gap-3">
+        <div><label class="text-xs text-metfraa-gray-500 block mb-1">Type</label>
+          <select x-model="matMoveForm.type" class="w-full rounded-lg border-metfraa-gray-300 text-sm"><option value="receipt">Receipt (in)</option><option value="issue">Issue (out)</option><option value="usage">Usage (consumed)</option></select></div>
+        <div><label class="text-xs text-metfraa-gray-500 block mb-1">Material</label>
+          <select x-model.number="matMoveForm.material_id" class="w-full rounded-lg border-metfraa-gray-300 text-sm"><option value="0">Select…</option><template x-for="m in materials" :key="m.id"><option :value="m.id" x-text="m.name + ' (' + m.unit + ')'"></option></template></select></div>
+        <div><label class="text-xs text-metfraa-gray-500 block mb-1">Date</label><input type="date" x-model="matMoveForm.date" class="w-full rounded-lg border-metfraa-gray-300 text-sm"></div>
+        <div><label class="text-xs text-metfraa-gray-500 block mb-1">Quantity</label><input type="number" step="any" min="0" x-model.number="matMoveForm.qty" class="w-full rounded-lg border-metfraa-gray-300 text-sm text-right"></div>
+        <div><label class="text-xs text-metfraa-gray-500 block mb-1">Ref (DC / invoice)</label><input x-model="matMoveForm.ref" class="w-full rounded-lg border-metfraa-gray-300 text-sm"></div>
+        <div><label class="text-xs text-metfraa-gray-500 block mb-1" x-text="matMoveForm.type==='receipt'?'Supplier':'Work area / gang'"></label><input x-model="matMoveForm.party" class="w-full rounded-lg border-metfraa-gray-300 text-sm"></div>
+        <div><label class="text-xs text-metfraa-gray-500 block mb-1">Rate (optional)</label><input type="number" step="any" min="0" x-model.number="matMoveForm.rate" class="w-full rounded-lg border-metfraa-gray-300 text-sm text-right"></div>
+        <div><label class="text-xs text-metfraa-gray-500 block mb-1">Remark</label><input x-model="matMoveForm.remark" class="w-full rounded-lg border-metfraa-gray-300 text-sm"></div>
+        <div class="sm:col-span-4 flex gap-2 justify-end"><button @click="matMoveForm=null" class="px-3 py-2 rounded-lg border border-metfraa-gray-300 text-sm">Cancel</button><button @click="saveMatMove()" class="px-4 py-2 rounded-lg bg-metfraa-blue text-white text-sm font-bold">Save</button></div>
+      </div>
+    </template>
+
+    <template x-if="!matSite"><p class="text-sm text-metfraa-gray-500">Select a site to view and record material movements.</p></template>
+    <div x-show="matSite" class="overflow-x-auto bg-white rounded-xl border border-metfraa-gray-200">
+      <table class="w-full text-xs">
+        <thead class="bg-metfraa-gray-50 text-metfraa-gray-500"><tr class="text-left">
+          <th class="px-2 py-2 font-semibold">Date</th><th class="px-2 py-2 font-semibold">Type</th><th class="px-2 py-2 font-semibold">Material</th>
+          <th class="px-2 py-2 font-semibold text-right">Qty</th><th class="px-2 py-2 font-semibold">Ref</th><th class="px-2 py-2 font-semibold">Supplier / area</th>
+          <th class="px-2 py-2 font-semibold">Remark</th><th class="px-2 py-2 font-semibold"></th></tr></thead>
+        <tbody>
+          <template x-for="mv in matMoves" :key="mv.id">
+            <tr class="border-t border-metfraa-gray-100">
+              <td class="px-2 py-1.5" x-text="mv.date"></td>
+              <td class="px-2 py-1.5"><span class="px-1.5 py-0.5 rounded text-[11px] font-bold" :class="{'bg-emerald-50 text-emerald-700':mv.type==='receipt','bg-amber-50 text-amber-700':mv.type==='issue','bg-rose-50 text-rose-700':mv.type==='usage'}" x-text="mv.type"></span></td>
+              <td class="px-2 py-1.5 font-semibold text-metfraa-ink" x-text="mv.material"></td>
+              <td class="px-2 py-1.5 text-right" x-text="mv.qty + ' ' + mv.unit"></td>
+              <td class="px-2 py-1.5 text-metfraa-gray-500" x-text="mv.ref||'—'"></td>
+              <td class="px-2 py-1.5 text-metfraa-gray-500" x-text="mv.party||'—'"></td>
+              <td class="px-2 py-1.5 text-metfraa-gray-500" x-text="mv.remark||'—'"></td>
+              <td class="px-2 py-1.5 text-right whitespace-nowrap" x-show="canEdit"><button @click="editMatMove(mv)" class="text-metfraa-blue font-semibold mr-2">Edit</button><button @click="delMatMove(mv)" class="text-red-500">Del</button></td>
+            </tr>
+          </template>
+          <tr x-show="!matMoves.length"><td colspan="8" class="px-2 py-4 text-center text-metfraa-gray-400">No movements for this filter.</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- Stock balance -->
+  <div x-show="tab === 'mat_stock'">
+    <div class="flex flex-wrap items-center gap-3 mb-4">
+      <select x-model.number="matSite" @change="loadMatStock()" class="rounded-lg border-metfraa-gray-300 text-sm">
+        <option value="0">Select site…</option>
+        <template x-for="s in sites" :key="s.id"><option :value="s.id" x-text="s.name"></option></template>
+      </select>
+      <span class="text-xs text-metfraa-gray-500">On-hand = Received − Issued</span>
+    </div>
+    <template x-if="!matSite"><p class="text-sm text-metfraa-gray-500">Select a site to see its material stock balance.</p></template>
+    <div x-show="matSite" class="overflow-x-auto bg-white rounded-xl border border-metfraa-gray-200">
+      <table class="w-full text-xs">
+        <thead class="bg-metfraa-gray-50 text-metfraa-gray-500"><tr class="text-left">
+          <th class="px-2 py-2 font-semibold">Material</th><th class="px-2 py-2 font-semibold">Unit</th>
+          <th class="px-2 py-2 font-semibold text-right">Received</th><th class="px-2 py-2 font-semibold text-right">Issued</th>
+          <th class="px-2 py-2 font-semibold text-right">Used</th><th class="px-2 py-2 font-semibold text-right">On-hand</th></tr></thead>
+        <tbody>
+          <template x-for="r in matStock" :key="r.material_id">
+            <tr class="border-t border-metfraa-gray-100">
+              <td class="px-2 py-1.5 font-semibold text-metfraa-ink" x-text="r.material"></td>
+              <td class="px-2 py-1.5 text-metfraa-gray-500" x-text="r.unit"></td>
+              <td class="px-2 py-1.5 text-right" x-text="r.received"></td>
+              <td class="px-2 py-1.5 text-right" x-text="r.issued"></td>
+              <td class="px-2 py-1.5 text-right text-metfraa-gray-500" x-text="r.used"></td>
+              <td class="px-2 py-1.5 text-right font-bold" :class="r.on_hand<0?'text-red-600':'text-metfraa-ink'" x-text="r.on_hand"></td>
+            </tr>
+          </template>
+          <tr x-show="!matStock.length"><td colspan="6" class="px-2 py-4 text-center text-metfraa-gray-400">No stock yet for this site.</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- Materials master -->
+  <div x-show="tab === 'mat_master'">
+    <div class="flex items-center justify-between mb-4">
+      <div class="lbl">Materials <span class="text-metfraa-gray-400 font-normal" x-text="'· ' + materials.length"></span></div>
+      <button x-show="canEdit" @click="startMaterial()" class="px-4 py-2 rounded-lg bg-metfraa-blue text-white text-xs font-bold">+ Add material</button>
+    </div>
+    <template x-if="matMasterForm">
+      <div class="bg-white rounded-xl border border-metfraa-gray-200 p-4 mb-4 grid sm:grid-cols-4 gap-3">
+        <div class="sm:col-span-2"><label class="text-xs text-metfraa-gray-500 block mb-1">Name</label><input x-model="matMasterForm.name" class="w-full rounded-lg border-metfraa-gray-300 text-sm"></div>
+        <div><label class="text-xs text-metfraa-gray-500 block mb-1">Unit</label><input x-model="matMasterForm.unit" placeholder="nos / kg / m / bag" class="w-full rounded-lg border-metfraa-gray-300 text-sm"></div>
+        <div><label class="text-xs text-metfraa-gray-500 block mb-1">Category</label><input x-model="matMasterForm.category" class="w-full rounded-lg border-metfraa-gray-300 text-sm"></div>
+        <div class="sm:col-span-4 flex gap-2 justify-end"><button @click="matMasterForm=null" class="px-3 py-2 rounded-lg border border-metfraa-gray-300 text-sm">Cancel</button><button @click="saveMaterial()" class="px-4 py-2 rounded-lg bg-metfraa-blue text-white text-sm font-bold">Save</button></div>
+      </div>
+    </template>
+    <div class="overflow-x-auto bg-white rounded-xl border border-metfraa-gray-200">
+      <table class="w-full text-xs">
+        <thead class="bg-metfraa-gray-50 text-metfraa-gray-500"><tr class="text-left"><th class="px-2 py-2 font-semibold">Name</th><th class="px-2 py-2 font-semibold">Unit</th><th class="px-2 py-2 font-semibold">Category</th><th class="px-2 py-2 font-semibold"></th></tr></thead>
+        <tbody>
+          <template x-for="m in materials" :key="m.id">
+            <tr class="border-t border-metfraa-gray-100">
+              <td class="px-2 py-1.5 font-semibold text-metfraa-ink" x-text="m.name"></td>
+              <td class="px-2 py-1.5 text-metfraa-gray-500" x-text="m.unit"></td>
+              <td class="px-2 py-1.5 text-metfraa-gray-500" x-text="m.category||'—'"></td>
+              <td class="px-2 py-1.5 text-right whitespace-nowrap" x-show="canEdit"><button @click="editMaterial(m)" class="text-metfraa-blue font-semibold mr-2">Edit</button><button @click="delMaterial(m)" class="text-red-500">Del</button></td>
+            </tr>
+          </template>
+          <tr x-show="!materials.length"><td colspan="4" class="px-2 py-4 text-center text-metfraa-gray-400">No materials yet. Add one to start.</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
 
   <!-- ============ SITES ============ -->
   <div x-show="tab === 'sites'">
@@ -1834,6 +1957,8 @@ function siteWorks(){
     prWeek:'', prRows:[], prTotals:{recommended:0,approved:0,balance:0}, prRuns:[], prSaving:false,
     // ----- attendance-driven weekly wage run (Fri -> Thu) -----
     pwModule:'peb', pwPick:'', pwBusy:false, pw:{exists:false,week:null,week_start:'',week_end:'',can_verify:false,can_approve:false,accounts_email:''},
+    // ----- Material Management -----
+    materials:[], matSite:0, matMonth:'', matType:'', matMoves:[], matStock:[], matMoveForm:null, matMasterForm:null,
     osList:[],
     mpSite:0, mpVendor:0, mpMonth:'', mpRows:[], mpTotals:{days:0,mandays:0,hours:0}, mpForm:{},
     rgSite:0, rgCats:[], rgRows:[], rgAllVendors:[], rgAddVendor:0, rgSaving:false,
@@ -1904,6 +2029,9 @@ function siteWorks(){
       if(v==='attn'){ this.onEnterAttn('peb'); return; }
       if(v==='cattn'){ if(!this.anSite){ const s=this.sites.find(x=>x.status!=='closed')||this.sites[0]; if(s) this.anSite=s.id; } this.onEnterAttn('civil'); return; }
       if(v==='rates'){ this.loadRatesGrid(); return; }
+      if(v==='mat_master'){ this.loadMaterials(); return; }
+      if(v==='mat_moves'){ this.loadMaterials(); if(!this.matSite){ const s=this.sites.find(x=>x.status!=='closed')||this.sites[0]; if(s) this.matSite=s.id; } if(!this.matMonth) this.matMonth=this.today().slice(0,7); this.loadMatMoves(); return; }
+      if(v==='mat_stock'){ this.loadMaterials(); if(!this.matSite){ const s=this.sites.find(x=>x.status!=='closed')||this.sites[0]; if(s) this.matSite=s.id; } this.loadMatStock(); return; }
       if(v==='board'){ if(!this.boardSite){ const s=this.sites.find(x=>x.status!=='closed')||this.sites[0]; if(s) this.boardSite=s.id; } this.loadBoard(); return; }
       if(v==='labreg'){ if(!this.labregSite){ const s=this.sites.find(x=>x.status!=='closed')||this.sites[0]; if(s) this.labregSite=s.id; } this.loadLabReg(); return; }
       if(v==='allsites'){ if(!this.allDate) this.allDate=this.today(); this.loadAllSites(); return; }
@@ -2213,6 +2341,32 @@ function siteWorks(){
         if(!r.ok){ this.say(d.detail||'Failed','error'); return; } this.pw.week=d.week; this.say('Reopened'); }
       finally { this.pwBusy=false; }
     },
+    // ----- Material Management -----
+    async loadMaterials(){ const r=await fetch('/projects/api/materials'); if(!r.ok) return; this.materials=(await r.json()).materials||[]; },
+    startMaterial(){ this.matMasterForm={id:0,name:'',unit:'nos',category:''}; },
+    editMaterial(m){ this.matMasterForm={id:m.id,name:m.name,unit:m.unit,category:m.category}; },
+    async saveMaterial(){
+      const f=this.matMasterForm; if(!f.name.trim()){ this.say('Enter a name','error'); return; }
+      const r=await fetch('/projects/api/materials',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(f)});
+      const d=await r.json().catch(()=>({})); if(!r.ok){ this.say(d.detail||'Failed','error'); return; }
+      this.matMasterForm=null; await this.loadMaterials(); this.say('Saved');
+    },
+    async delMaterial(m){ if(!confirm('Delete '+m.name+'? (kept as inactive if it has movements)')) return;
+      const r=await fetch('/projects/api/materials/'+m.id,{method:'DELETE'}); if(r.ok){ await this.loadMaterials(); } },
+    async loadMatMoves(){ if(!this.matSite){ this.matMoves=[]; return; }
+      const q='?site='+this.matSite+'&month='+(this.matMonth||'')+'&mtype='+(this.matType||'');
+      const r=await fetch('/projects/api/mat-moves'+q); if(!r.ok) return; this.matMoves=(await r.json()).moves||[]; },
+    startMatMove(){ this.matMoveForm={id:0,type:'receipt',material_id:0,date:this.today(),qty:null,ref:'',party:'',rate:null,remark:''}; },
+    editMatMove(mv){ this.matMoveForm={id:mv.id,type:mv.type,material_id:mv.material_id,date:mv.date,qty:mv.qty,ref:mv.ref,party:mv.party,rate:mv.rate,remark:mv.remark}; },
+    async saveMatMove(){
+      const f=this.matMoveForm; if(!f.material_id){ this.say('Select a material','error'); return; } if(!(Number(f.qty)>0)){ this.say('Enter a quantity','error'); return; }
+      const body={...f,site_id:this.matSite};
+      const r=await fetch('/projects/api/mat-moves',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+      const d=await r.json().catch(()=>({})); if(!r.ok){ this.say(d.detail||'Failed','error'); return; }
+      this.matMoveForm=null; await this.loadMatMoves(); this.say('Saved');
+    },
+    async delMatMove(mv){ if(!confirm('Delete this movement?')) return; const r=await fetch('/projects/api/mat-moves/'+mv.id,{method:'DELETE'}); if(r.ok){ await this.loadMatMoves(); } },
+    async loadMatStock(){ if(!this.matSite){ this.matStock=[]; return; } const r=await fetch('/projects/api/mat-stock?site='+this.matSite); if(!r.ok) return; this.matStock=(await r.json()).stock||[]; },
     async loadOutstanding(){
       const r=await fetch('/projects/api/con-bills?status=open'); if(!r.ok) return;
       this.osList=(await r.json()).bills;
