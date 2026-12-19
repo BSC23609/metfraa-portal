@@ -3331,3 +3331,177 @@ def api_mat_stock(site: int = 0,
                      "used": _r2(a["use"]), "on_hand": _r2(a["recv"] - a["issue"])})
     rows.sort(key=lambda r: r["material"])
     return {"stock": rows}
+
+
+# ==================================================================
+# Misc Site Expenditures  (log + verify -> approve -> email Accounts)
+# ==================================================================
+
+def _month_bounds(month: str):
+    if not (month and re.match(r"^\d{4}-\d{2}$", month)):
+        return None, None
+    y, mo = int(month[:4]), int(month[5:7])
+    start = _date(y, mo, 1)
+    end = _date(y + (1 if mo == 12 else 0), 1 if mo == 12 else mo + 1, 1)
+    return start, end
+
+
+def _misc_json(e, sites):
+    return {"id": e.id, "site_id": e.site_id, "site": sites.get(e.site_id, ""),
+            "date": e.edate.isoformat() if e.edate else "", "category": e.category or "",
+            "description": e.description or "", "amount": _r2(e.amount),
+            "paid_to": e.paid_to or "", "bill_ref": e.bill_ref or "",
+            "status": e.status or "draft",
+            "verified_by": e.verified_by_name or "", "approved_by": e.approved_by_name or "",
+            "by": e.by_name or ""}
+
+
+@router.get("/api/misc")
+def api_misc_list(site: int = 0, month: str = "",
+                  user: Employee = Depends(get_current_user), db: Session = Depends(get_db)):
+    _guard_pay(db, user); _ensure()
+    q = db.query(PWMiscExp)
+    if site:
+        q = q.filter(PWMiscExp.site_id == site)
+    start, end = _month_bounds(month)
+    if start:
+        q = q.filter(PWMiscExp.edate >= start, PWMiscExp.edate < end)
+    sites = {s.id: s.name for s in db.query(PWSite).all()}
+    rows = [_misc_json(e, sites) for e in q.order_by(PWMiscExp.edate.desc(), PWMiscExp.id.desc()).all()]
+    cv, ca = _pay_access(db, user)
+    return {"expenses": rows, "can_edit": _can_edit(db, user), "can_verify": cv,
+            "can_approve": ca, "accounts_email": ACCOUNTS_EMAIL}
+
+
+@router.post("/api/misc")
+async def api_misc_save(request: Request,
+                       user: Employee = Depends(get_current_user), db: Session = Depends(get_db)):
+    _guard_pay(db, user); _ensure()
+    if not _can_edit(db, user):
+        raise HTTPException(status_code=403, detail="Read-only access")
+    b = await request.json()
+    eid = int(b.get("id") or 0)
+    e = db.query(PWMiscExp).filter(PWMiscExp.id == eid).first() if eid else None
+    if e and (e.status or "draft") not in ("draft",):
+        raise HTTPException(status_code=400, detail="Only a draft expense can be edited")
+    if not int(b.get("site_id") or 0):
+        raise HTTPException(status_code=400, detail="Select a site")
+    if not (_num(b.get("amount"), 0) > 0):
+        raise HTTPException(status_code=400, detail="Enter an amount")
+    if not e:
+        e = PWMiscExp(site_id=int(b["site_id"])); db.add(e)
+    e.site_id = int(b["site_id"])
+    e.edate = _parse_date(b.get("date")) if b.get("date") else _date.today()
+    e.category = (b.get("category") or "").strip()[:80]
+    e.description = (b.get("description") or "").strip()[:400]
+    e.amount = _num(b.get("amount"), 0)
+    e.paid_to = (b.get("paid_to") or "").strip()[:160]
+    e.bill_ref = (b.get("bill_ref") or "").strip()[:120]
+    e.by_id = user.id
+    e.by_name = getattr(user, "name", None) or getattr(user, "email", "") or ""
+    db.commit()
+    return {"ok": True, "id": e.id}
+
+
+@router.delete("/api/misc/{eid}")
+def api_misc_delete(eid: int, user: Employee = Depends(get_current_user), db: Session = Depends(get_db)):
+    _guard_pay(db, user); _ensure()
+    if not _can_edit(db, user):
+        raise HTTPException(status_code=403, detail="Read-only access")
+    e = db.query(PWMiscExp).filter(PWMiscExp.id == eid).first()
+    if e and (e.status or "draft") != "draft":
+        raise HTTPException(status_code=400, detail="Only a draft expense can be deleted")
+    if e:
+        db.delete(e); db.commit()
+    return {"ok": True}
+
+
+@router.post("/api/misc/{eid}/verify")
+def api_misc_verify(eid: int, unset: bool = False,
+                    user: Employee = Depends(get_current_user), db: Session = Depends(get_db)):
+    _guard_pay(db, user); _ensure()
+    cv, _ = _pay_access(db, user)
+    if not cv:
+        raise HTTPException(status_code=403, detail="Verifier access required")
+    e = db.query(PWMiscExp).filter(PWMiscExp.id == eid).first()
+    if not e:
+        raise HTTPException(status_code=404, detail="Not found")
+    if unset:
+        if (e.status or "") == "verified":
+            e.status = "draft"; e.verified_by_id = None; e.verified_by_name = None; e.verified_at = None
+    else:
+        if (e.status or "draft") != "draft":
+            raise HTTPException(status_code=400, detail=f"Already {e.status}")
+        e.status = "verified"; e.verified_by_id = user.id
+        e.verified_by_name = getattr(user, "name", None) or getattr(user, "email", "") or ""
+        e.verified_at = datetime.utcnow()
+    db.commit()
+    return {"ok": True}
+
+
+def _misc_email_html(rows, site_name, month):
+    body = []
+    tot = 0.0
+    for e in rows:
+        tot += _num(e.amount, 0)
+        body.append(
+            f"<tr><td style='padding:6px 10px;border:1px solid #ddd'>{e.edate.strftime('%d %b') if e.edate else ''}</td>"
+            f"<td style='padding:6px 10px;border:1px solid #ddd'>{e.category or ''}</td>"
+            f"<td style='padding:6px 10px;border:1px solid #ddd'>{e.description or ''}</td>"
+            f"<td style='padding:6px 10px;border:1px solid #ddd'>{e.paid_to or ''}</td>"
+            f"<td style='padding:6px 10px;border:1px solid #ddd;text-align:right'>{_r2(e.amount):,.2f}</td></tr>")
+    rowsHtml = "".join(body) or "<tr><td colspan='5' style='padding:8px'>No items.</td></tr>"
+    return f"""
+    <div style="font-family:Arial,Helvetica,sans-serif;color:#222">
+      <h2 style="margin:0 0 4px">Misc Site Expenditure — {site_name}</h2>
+      <p style="margin:0 0 12px;color:#555">{month} · approved for payment</p>
+      <table style="border-collapse:collapse;font-size:13px">
+        <thead><tr style="background:#f3f4f6">
+          <th style="padding:6px 10px;border:1px solid #ddd;text-align:left">Date</th>
+          <th style="padding:6px 10px;border:1px solid #ddd;text-align:left">Category</th>
+          <th style="padding:6px 10px;border:1px solid #ddd;text-align:left">Description</th>
+          <th style="padding:6px 10px;border:1px solid #ddd;text-align:left">Paid to</th>
+          <th style="padding:6px 10px;border:1px solid #ddd;text-align:right">Amount (Rs)</th>
+        </tr></thead><tbody>{rowsHtml}</tbody>
+        <tfoot><tr style="background:#f9fafb;font-weight:bold">
+          <td colspan="4" style="padding:6px 10px;border:1px solid #ddd;text-align:right">Total</td>
+          <td style="padding:6px 10px;border:1px solid #ddd;text-align:right">{_r2(tot):,.2f}</td></tr></tfoot>
+      </table>
+      <p style="margin:14px 0 0;color:#888;font-size:12px">Sent automatically from the Metfraa Portal.</p>
+    </div>"""
+
+
+@router.post("/api/misc/approve")
+def api_misc_approve(site: int = Form(...), month: str = Form(...),
+                     user: Employee = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Approve all VERIFIED misc expenses for a site+month and email Accounts."""
+    _guard_pay(db, user); _ensure()
+    _, ca = _pay_access(db, user)
+    if not ca:
+        raise HTTPException(status_code=403, detail="Approver access required")
+    start, end = _month_bounds(month)
+    if not start:
+        raise HTTPException(status_code=400, detail="Pick a month")
+    rows = (db.query(PWMiscExp)
+            .filter(PWMiscExp.site_id == site, PWMiscExp.status == "verified",
+                    PWMiscExp.edate >= start, PWMiscExp.edate < end).all())
+    if not rows:
+        raise HTTPException(status_code=400, detail="Nothing verified to approve for this site and month")
+    site_name = (db.query(PWSite).filter(PWSite.id == site).first() or PWSite()).name or ""
+    sent = False
+    try:
+        sent = bool(_email.send_email(
+            ACCOUNTS_EMAIL,
+            f"Misc Site Expenditure ({site_name}) {month} — Rs {_r2(sum(_num(e.amount,0) for e in rows)):,.2f}",
+            _misc_email_html(rows, site_name, month)))
+    except Exception as ex:
+        log.warning("[misc] accounts email failed: %s", ex)
+    now = datetime.utcnow()
+    nm = getattr(user, "name", None) or getattr(user, "email", "") or ""
+    for e in rows:
+        e.status = "sent" if sent else "approved"
+        e.approved_by_id = user.id; e.approved_by_name = nm; e.approved_at = now
+        if sent:
+            e.sent_at = now
+    db.commit()
+    return {"ok": True, "emailed": sent, "count": len(rows), "accounts_email": ACCOUNTS_EMAIL}

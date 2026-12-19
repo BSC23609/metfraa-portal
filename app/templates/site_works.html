@@ -89,13 +89,87 @@
   </div>
 
   <!-- ============ NEW SUB-MODULES (placeholders — filled in upcoming pushes) ============ -->
-  <template x-if="['mac_usage','mac_pay','mac_master','misc_log','misc_pay'].includes(tab)">
+  <template x-if="['mac_usage','mac_pay','mac_master'].includes(tab)">
     <div class="bg-white rounded-2xl border border-metfraa-gray-200 p-10 text-center">
       <div class="text-lg font-bold text-metfraa-ink mb-1" x-text="subLabel"></div>
       <p class="text-sm text-metfraa-gray-500">This section is being built and will be available shortly.</p>
       <p class="text-xs text-metfraa-gray-400 mt-2" x-text="'Tab: ' + (tabs.find(t=>t.id===tab)?.label || tab)"></p>
     </div>
   </template>
+
+  <!-- ============ MISC SITE EXPENDITURES ============ -->
+  <!-- Expenses -->
+  <div x-show="tab === 'misc_log'">
+    <div class="flex flex-wrap items-center gap-3 mb-4">
+      <select x-model.number="miscSite" @change="loadMisc()" class="rounded-lg border-metfraa-gray-300 text-sm">
+        <option value="0">Select site…</option>
+        <template x-for="s in sites" :key="s.id"><option :value="s.id" x-text="s.name"></option></template>
+      </select>
+      <input type="month" x-model="miscMonth" @change="loadMisc()" class="rounded-lg border-metfraa-gray-300 text-sm">
+      <div class="flex-1"></div>
+      <button x-show="canEdit && miscSite" @click="startMisc()" class="px-4 py-2 rounded-lg bg-metfraa-blue text-white text-xs font-bold">+ Add expense</button>
+    </div>
+    <template x-if="miscForm">
+      <div class="bg-white rounded-xl border border-metfraa-gray-200 p-4 mb-4 grid sm:grid-cols-4 gap-3">
+        <div><label class="text-xs text-metfraa-gray-500 block mb-1">Date</label><input type="date" x-model="miscForm.date" class="w-full rounded-lg border-metfraa-gray-300 text-sm"></div>
+        <div><label class="text-xs text-metfraa-gray-500 block mb-1">Category</label><input x-model="miscForm.category" placeholder="food / transport / consumables" class="w-full rounded-lg border-metfraa-gray-300 text-sm"></div>
+        <div><label class="text-xs text-metfraa-gray-500 block mb-1">Amount</label><input type="number" step="any" min="0" x-model.number="miscForm.amount" class="w-full rounded-lg border-metfraa-gray-300 text-sm text-right"></div>
+        <div><label class="text-xs text-metfraa-gray-500 block mb-1">Paid to</label><input x-model="miscForm.paid_to" class="w-full rounded-lg border-metfraa-gray-300 text-sm"></div>
+        <div class="sm:col-span-3"><label class="text-xs text-metfraa-gray-500 block mb-1">Description</label><input x-model="miscForm.description" class="w-full rounded-lg border-metfraa-gray-300 text-sm"></div>
+        <div><label class="text-xs text-metfraa-gray-500 block mb-1">Bill ref</label><input x-model="miscForm.bill_ref" class="w-full rounded-lg border-metfraa-gray-300 text-sm"></div>
+        <div class="sm:col-span-4 flex gap-2 justify-end"><button @click="miscForm=null" class="px-3 py-2 rounded-lg border border-metfraa-gray-300 text-sm">Cancel</button><button @click="saveMisc()" class="px-4 py-2 rounded-lg bg-metfraa-blue text-white text-sm font-bold">Save</button></div>
+      </div>
+    </template>
+    <template x-if="!miscSite"><p class="text-sm text-metfraa-gray-500">Select a site to log and review miscellaneous expenses.</p></template>
+    <div x-show="miscSite" class="overflow-x-auto bg-white rounded-xl border border-metfraa-gray-200">
+      <table class="w-full text-xs">
+        <thead class="bg-metfraa-gray-50 text-metfraa-gray-500"><tr class="text-left">
+          <th class="px-2 py-2 font-semibold">Date</th><th class="px-2 py-2 font-semibold">Category</th><th class="px-2 py-2 font-semibold">Description</th>
+          <th class="px-2 py-2 font-semibold">Paid to</th><th class="px-2 py-2 font-semibold text-right">Amount</th><th class="px-2 py-2 font-semibold">Status</th><th class="px-2 py-2 font-semibold"></th></tr></thead>
+        <tbody>
+          <template x-for="e in miscList" :key="e.id">
+            <tr class="border-t border-metfraa-gray-100">
+              <td class="px-2 py-1.5" x-text="e.date"></td><td class="px-2 py-1.5" x-text="e.category||'—'"></td>
+              <td class="px-2 py-1.5 text-metfraa-gray-600" x-text="e.description||'—'"></td>
+              <td class="px-2 py-1.5 text-metfraa-gray-500" x-text="e.paid_to||'—'"></td>
+              <td class="px-2 py-1.5 text-right font-semibold" x-text="fmt(e.amount)"></td>
+              <td class="px-2 py-1.5"><span class="px-1.5 py-0.5 rounded text-[11px] font-bold" :class="miscStatusCls(e.status)" x-text="miscStatusLbl(e.status)"></span></td>
+              <td class="px-2 py-1.5 text-right whitespace-nowrap">
+                <button x-show="canEdit && e.status==='draft'" @click="editMisc(e)" class="text-metfraa-blue font-semibold mr-2">Edit</button>
+                <button x-show="miscCanVerify && e.status==='draft'" @click="verifyMisc(e,false)" class="text-amber-600 font-semibold mr-2">Verify</button>
+                <button x-show="miscCanVerify && e.status==='verified'" @click="verifyMisc(e,true)" class="text-metfraa-gray-500 mr-2">Unverify</button>
+                <button x-show="canEdit && e.status==='draft'" @click="delMisc(e)" class="text-red-500">Del</button>
+              </td>
+            </tr>
+          </template>
+          <tr x-show="!miscList.length"><td colspan="7" class="px-2 py-4 text-center text-metfraa-gray-400">No expenses for this filter.</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- Misc Payment -->
+  <div x-show="tab === 'misc_pay'">
+    <div class="flex flex-wrap items-center gap-3 mb-4">
+      <select x-model.number="miscSite" @change="loadMisc()" class="rounded-lg border-metfraa-gray-300 text-sm">
+        <option value="0">Select site…</option>
+        <template x-for="s in sites" :key="s.id"><option :value="s.id" x-text="s.name"></option></template>
+      </select>
+      <input type="month" x-model="miscMonth" @change="loadMisc()" class="rounded-lg border-metfraa-gray-300 text-sm">
+      <div class="flex-1"></div>
+      <button x-show="miscCanApprove && miscVerifiedTotal>0" @click="approveMisc()" :disabled="miscBusy" class="px-3 py-2 rounded-lg bg-emerald-600 text-white text-sm font-bold">✔ Approve &amp; email Accounts</button>
+    </div>
+    <template x-if="!miscSite"><p class="text-sm text-metfraa-gray-500">Select a site and month to approve verified expenses for payment.</p></template>
+    <div x-show="miscSite">
+      <div class="grid sm:grid-cols-3 gap-3 mb-4">
+        <div class="bg-white rounded-xl border border-metfraa-gray-200 p-4"><div class="lbl">Verified · ready</div><div class="text-xl font-bold text-amber-600" x-text="fmt(miscVerifiedTotal)"></div></div>
+        <div class="bg-white rounded-xl border border-metfraa-gray-200 p-4"><div class="lbl">Approved / sent</div><div class="text-xl font-bold text-emerald-600" x-text="fmt(miscSentTotal)"></div></div>
+        <div class="bg-white rounded-xl border border-metfraa-gray-200 p-4"><div class="lbl">Draft (not yet verified)</div><div class="text-xl font-bold text-metfraa-gray-500" x-text="fmt(miscDraftTotal)"></div></div>
+      </div>
+      <p class="text-xs text-metfraa-gray-500">Approve sends one summary of all <b>verified</b> expenses for this site and month to <span x-text="miscAccountsEmail"></span>, and marks them sent.</p>
+    </div>
+  </div>
+
 
   <!-- ============ MATERIAL MANAGEMENT ============ -->
   <!-- Movements -->
@@ -1959,6 +2033,8 @@ function siteWorks(){
     pwModule:'peb', pwPick:'', pwBusy:false, pw:{exists:false,week:null,week_start:'',week_end:'',can_verify:false,can_approve:false,accounts_email:''},
     // ----- Material Management -----
     materials:[], matSite:0, matMonth:'', matType:'', matMoves:[], matStock:[], matMoveForm:null, matMasterForm:null,
+    // ----- Misc Site Expenditures -----
+    miscSite:0, miscMonth:'', miscList:[], miscForm:null, miscCanVerify:false, miscCanApprove:false, miscAccountsEmail:'', miscBusy:false,
     osList:[],
     mpSite:0, mpVendor:0, mpMonth:'', mpRows:[], mpTotals:{days:0,mandays:0,hours:0}, mpForm:{},
     rgSite:0, rgCats:[], rgRows:[], rgAllVendors:[], rgAddVendor:0, rgSaving:false,
@@ -2032,6 +2108,7 @@ function siteWorks(){
       if(v==='mat_master'){ this.loadMaterials(); return; }
       if(v==='mat_moves'){ this.loadMaterials(); if(!this.matSite){ const s=this.sites.find(x=>x.status!=='closed')||this.sites[0]; if(s) this.matSite=s.id; } if(!this.matMonth) this.matMonth=this.today().slice(0,7); this.loadMatMoves(); return; }
       if(v==='mat_stock'){ this.loadMaterials(); if(!this.matSite){ const s=this.sites.find(x=>x.status!=='closed')||this.sites[0]; if(s) this.matSite=s.id; } this.loadMatStock(); return; }
+      if(v==='misc_log' || v==='misc_pay'){ if(!this.miscSite){ const s=this.sites.find(x=>x.status!=='closed')||this.sites[0]; if(s) this.miscSite=s.id; } if(!this.miscMonth) this.miscMonth=this.today().slice(0,7); this.loadMisc(); return; }
       if(v==='board'){ if(!this.boardSite){ const s=this.sites.find(x=>x.status!=='closed')||this.sites[0]; if(s) this.boardSite=s.id; } this.loadBoard(); return; }
       if(v==='labreg'){ if(!this.labregSite){ const s=this.sites.find(x=>x.status!=='closed')||this.sites[0]; if(s) this.labregSite=s.id; } this.loadLabReg(); return; }
       if(v==='allsites'){ if(!this.allDate) this.allDate=this.today(); this.loadAllSites(); return; }
@@ -2367,6 +2444,27 @@ function siteWorks(){
     },
     async delMatMove(mv){ if(!confirm('Delete this movement?')) return; const r=await fetch('/projects/api/mat-moves/'+mv.id,{method:'DELETE'}); if(r.ok){ await this.loadMatMoves(); } },
     async loadMatStock(){ if(!this.matSite){ this.matStock=[]; return; } const r=await fetch('/projects/api/mat-stock?site='+this.matSite); if(!r.ok) return; this.matStock=(await r.json()).stock||[]; },
+    // ----- Misc Site Expenditures -----
+    miscStatusLbl(s){ return {draft:'Draft',verified:'Verified',approved:'Approved',sent:'Sent'}[s]||s; },
+    miscStatusCls(s){ return {draft:'bg-metfraa-gray-100 text-metfraa-gray-600',verified:'bg-amber-50 text-amber-700',approved:'bg-emerald-50 text-emerald-700',sent:'bg-emerald-600 text-white'}[s]||'bg-metfraa-gray-100 text-metfraa-gray-600'; },
+    get miscVerifiedTotal(){ return this.miscList.filter(e=>e.status==='verified').reduce((a,e)=>a+Number(e.amount||0),0); },
+    get miscSentTotal(){ return this.miscList.filter(e=>e.status==='approved'||e.status==='sent').reduce((a,e)=>a+Number(e.amount||0),0); },
+    get miscDraftTotal(){ return this.miscList.filter(e=>e.status==='draft').reduce((a,e)=>a+Number(e.amount||0),0); },
+    async loadMisc(){ if(!this.miscSite){ this.miscList=[]; return; }
+      const r=await fetch('/projects/api/misc?site='+this.miscSite+'&month='+(this.miscMonth||'')); if(!r.ok) return;
+      const d=await r.json(); this.miscList=d.expenses||[]; this.miscCanVerify=d.can_verify; this.miscCanApprove=d.can_approve; this.miscAccountsEmail=d.accounts_email||''; },
+    startMisc(){ this.miscForm={id:0,date:this.today(),category:'',amount:null,paid_to:'',description:'',bill_ref:''}; },
+    editMisc(e){ this.miscForm={id:e.id,date:e.date,category:e.category,amount:e.amount,paid_to:e.paid_to,description:e.description,bill_ref:e.bill_ref}; },
+    async saveMisc(){ const f=this.miscForm; if(!(Number(f.amount)>0)){ this.say('Enter an amount','error'); return; }
+      const r=await fetch('/projects/api/misc',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...f,site_id:this.miscSite})});
+      const d=await r.json().catch(()=>({})); if(!r.ok){ this.say(d.detail||'Failed','error'); return; } this.miscForm=null; await this.loadMisc(); this.say('Saved'); },
+    async delMisc(e){ if(!confirm('Delete this expense?')) return; const r=await fetch('/projects/api/misc/'+e.id,{method:'DELETE'}); const d=await r.json().catch(()=>({})); if(!r.ok){ this.say(d.detail||'Failed','error'); return; } await this.loadMisc(); },
+    async verifyMisc(e,unset){ const r=await fetch('/projects/api/misc/'+e.id+'/verify?unset='+(unset?'true':'false'),{method:'POST'}); const d=await r.json().catch(()=>({})); if(!r.ok){ this.say(d.detail||'Failed','error'); return; } await this.loadMisc(); },
+    async approveMisc(){ if(!confirm('Approve all verified expenses for this site and month and email '+(this.miscAccountsEmail||'Accounts')+'?')) return;
+      this.miscBusy=true; try{ const fd=new FormData(); fd.append('site',this.miscSite); fd.append('month',this.miscMonth||this.today().slice(0,7));
+        const r=await fetch('/projects/api/misc/approve',{method:'POST',body:fd}); const d=await r.json().catch(()=>({}));
+        if(!r.ok){ this.say(d.detail||'Failed','error'); return; } await this.loadMisc(); this.say(d.emailed?('Approved '+d.count+' — emailed to '+d.accounts_email):'Approved, but email did not send','success'); }
+      finally{ this.miscBusy=false; } },
     async loadOutstanding(){
       const r=await fetch('/projects/api/con-bills?status=open'); if(!r.ok) return;
       this.osList=(await r.json()).bills;
