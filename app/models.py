@@ -2052,6 +2052,7 @@ class PWConBill(Base):
     id = Column(Integer, primary_key=True)
     site_id = Column(Integer, ForeignKey("pw_sites.id"), index=True, nullable=False)
     vendor_id = Column(Integer, ForeignKey("pw_vendors.id"), index=True, nullable=False)
+    module = Column(String(12), default="peb", index=True)  # civil | peb
     category = Column(String(20), default="labour")   # labour / supplier / machinery / vendor
     bill_no = Column(String(80))
     bill_date = Column(Date, nullable=True)

@@ -2057,6 +2057,7 @@ def _con_bill_json(db, b: PWConBill, vendors=None, sites=None) -> dict:
     sn = (sites or {}).get(b.site_id)
     return {"id": b.id, "site_id": b.site_id, "site": sn or "",
             "vendor_id": b.vendor_id, "vendor": vn or "",
+            "module": b.module or "peb",
             "category": b.category or "labour", "bill_no": b.bill_no or "",
             "bill_date": b.bill_date.isoformat() if b.bill_date else "",
             "period_start": b.period_start.isoformat() if b.period_start else "",
@@ -2069,12 +2070,14 @@ def _con_bill_json(db, b: PWConBill, vendors=None, sites=None) -> dict:
 
 
 @router.get("/api/con-bills")
-def api_con_bills(site: int | None = None, status: str | None = None,
+def api_con_bills(site: int | None = None, status: str | None = None, module: str | None = None,
                   user: Employee = Depends(get_current_user), db: Session = Depends(get_db)):
     _guard(db, user); _ensure()
     q = db.query(PWConBill)
     if site:
         q = q.filter(PWConBill.site_id == site)
+    if module in ("civil", "peb"):
+        q = q.filter(PWConBill.module == module)
     rows = q.order_by(PWConBill.period_end.desc().nullslast(), PWConBill.id.desc()).limit(500).all()
     vendors = {v.id: v.name for v in db.query(PWVendor).all()}
     sites = {s.id: s.name for s in db.query(PWSite).all()}
@@ -2122,6 +2125,11 @@ async def api_con_bill_save(request: Request, user: Employee = Depends(get_curre
         rec = PWConBill()
         db.add(rec)
     rec.site_id = int(sid); rec.vendor_id = int(vid)
+    mod = b.get("module")
+    if mod in ("civil", "peb"):
+        rec.module = mod
+    elif not rec.module:
+        rec.module = "peb"
     cat = b.get("category") or "labour"
     rec.category = cat if cat in [t[0] for t in VENDOR_TYPES] else "labour"
     rec.bill_no = (b.get("bill_no") or "").strip()

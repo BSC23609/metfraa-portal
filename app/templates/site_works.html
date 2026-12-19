@@ -1751,6 +1751,10 @@
 
   <!-- ============ WEEKLY PAYMENT (contractor-bill) ============ -->
   <div x-show="tab === 'payrun'">
+    <div class="inline-flex p-1 bg-metfraa-gray-100 rounded-lg mb-4">
+      <button @click="setPwModule('civil')" :class="pwModule==='civil'?'bg-white shadow text-metfraa-ink':'text-metfraa-gray-500'" class="px-4 py-1.5 rounded-md text-sm font-semibold transition">Civil</button>
+      <button @click="setPwModule('peb')" :class="pwModule==='peb'?'bg-white shadow text-metfraa-ink':'text-metfraa-gray-500'" class="px-4 py-1.5 rounded-md text-sm font-semibold transition">PEB</button>
+    </div>
     <!-- Week selector + cycle label -->
     <div class="flex flex-wrap items-center gap-3 mb-4">
       <div class="flex items-center gap-2">
@@ -1866,6 +1870,10 @@
 
   <!-- ============ BILLS ============ -->
   <div x-show="tab === 'bills'">
+    <div class="inline-flex p-1 bg-metfraa-gray-100 rounded-lg mb-4">
+      <button @click="setBillModule('civil')" :class="cbModule==='civil'?'bg-white shadow text-metfraa-ink':'text-metfraa-gray-500'" class="px-4 py-1.5 rounded-md text-sm font-semibold transition">Civil</button>
+      <button @click="setBillModule('peb')" :class="cbModule==='peb'?'bg-white shadow text-metfraa-ink':'text-metfraa-gray-500'" class="px-4 py-1.5 rounded-md text-sm font-semibold transition">PEB</button>
+    </div>
     <div class="flex flex-wrap items-center gap-3 mb-5">
       <select x-model.number="conSite" @change="loadConBills()" class="rounded-lg border-metfraa-gray-300 text-sm font-semibold">
         <option value="0">All sites</option>
@@ -1899,6 +1907,10 @@
 
   <!-- ============ OUTSTANDING ============ -->
   <div x-show="tab === 'outstanding'">
+    <div class="inline-flex p-1 bg-metfraa-gray-100 rounded-lg mb-4">
+      <button @click="setOsModule('civil')" :class="osModule==='civil'?'bg-white shadow text-metfraa-ink':'text-metfraa-gray-500'" class="px-4 py-1.5 rounded-md text-sm font-semibold transition">Civil</button>
+      <button @click="setOsModule('peb')" :class="osModule==='peb'?'bg-white shadow text-metfraa-ink':'text-metfraa-gray-500'" class="px-4 py-1.5 rounded-md text-sm font-semibold transition">PEB</button>
+    </div>
     <div class="flex items-center gap-3 mb-5">
       <div class="bg-white rounded-xl border border-metfraa-gray-200 p-4"><div class="text-xs text-metfraa-gray-500">Total outstanding to pay</div><div class="text-2xl font-bold text-metfraa-ink" x-text="fmt(osTotal)"></div><div class="text-xs text-metfraa-gray-400" x-text="osList.length+' open bills'"></div></div>
     </div>
@@ -1983,6 +1995,7 @@
       <div class="grid grid-cols-2 gap-2">
         <div><label class="text-xs text-metfraa-gray-500 block mb-1">Site *</label><select x-model.number="cbForm.site_id" class="w-full rounded-lg border-metfraa-gray-300 text-sm"><template x-for="s in cbSites" :key="s.id"><option :value="s.id" x-text="s.name"></option></template></select></div>
         <div><label class="text-xs text-metfraa-gray-500 block mb-1">Vendor *</label><select x-model.number="cbForm.vendor_id" @change="onBillVendor()" class="w-full rounded-lg border-metfraa-gray-300 text-sm"><template x-for="v in cbVendors" :key="v.id"><option :value="v.id" x-text="v.name"></option></template></select></div>
+        <div><label class="text-xs text-metfraa-gray-500 block mb-1">Section</label><select x-model="cbForm.module" class="w-full rounded-lg border-metfraa-gray-300 text-sm"><option value="civil">Civil</option><option value="peb">PEB</option></select></div>
         <div><label class="text-xs text-metfraa-gray-500 block mb-1">Category</label><select x-model="cbForm.category" class="w-full rounded-lg border-metfraa-gray-300 text-sm"><template x-for="t in vendorTypes" :key="t[0]"><option :value="t[0]" x-text="t[1]"></option></template></select></div>
         <div><label class="text-xs text-metfraa-gray-500 block mb-1">Bill / invoice no</label><input x-model="cbForm.bill_no" class="w-full rounded-lg border-metfraa-gray-300 text-sm"></div>
         <div><label class="text-xs text-metfraa-gray-500 block mb-1">Period from</label><input type="date" x-model="cbForm.period_start" class="w-full rounded-lg border-metfraa-gray-300 text-sm"></div>
@@ -2242,7 +2255,7 @@ function siteWorks(){
     advList:[], advModal:false, advForm:{}, advOnlyOpen:true, advTypes:[['advance','Cash advance'],['mess','Mess / ration / stay'],['tools','Tools / damage'],['fine','Fine / penalty'],['other','Other']],
     // ----- contractor-bill payroll -----
     vendorsList:[], vendorTypes:[['labour','Labour contractor'],['machinery','Machinery / hire'],['supplier','Material supplier'],['vendor','Other vendor']], vDrawer:false, vForm:{}, vSites:[],
-    billsList:[], conSite:0, cbDrawer:false, cbForm:{lines:[]}, cbSites:[], cbVendors:[], billUnits:['Nos','Days','Hours','Sqm','Sqft','RM','MT','Kg','Cum','LS'], cbView:null,
+    billsList:[], conSite:0, cbModule:'peb', osModule:'peb', cbDrawer:false, cbForm:{lines:[]}, cbSites:[], cbVendors:[], billUnits:['Nos','Days','Hours','Sqm','Sqft','RM','MT','Kg','Cum','LS'], cbView:null,
     prWeek:'', prRows:[], prTotals:{recommended:0,approved:0,balance:0}, prRuns:[], prSaving:false,
     // ----- attendance-driven weekly wage run (Fri -> Thu) -----
     pwModule:'peb', pwPick:'', pwBusy:false, pw:{exists:false,week:null,week_start:'',week_end:'',can_verify:false,can_approve:false,accounts_email:''},
@@ -2537,8 +2550,9 @@ function siteWorks(){
       const d=await r.json(); await this.loadVendors(); this.say(d.deactivated?'Deactivated (has bills)':'Removed');
     },
     // bills
+    setBillModule(mod){ if(this.cbModule===mod) return; this.cbModule=mod; this.loadConBills(); },
     async loadConBills(){
-      const q = this.conSite ? ('?site='+this.conSite) : '';
+      const q = '?module='+this.cbModule+(this.conSite?('&site='+this.conSite):'');
       const r=await fetch('/projects/api/con-bills'+q); if(!r.ok) return;
       const d=await r.json(); this.billsList=d.bills; this.canEdit=d.can_edit;
       if(!this.cbSites.length){ this.cbSites=this.sites; }
@@ -2548,8 +2562,8 @@ function siteWorks(){
     async openBill(b){
       if(!this.vendorsList.length) await this.loadVendors();
       this.cbVendors=this.vendorsList; this.cbSites=this.sites;
-      if(b){ const r=await fetch('/projects/api/con-bills/'+b.id); const d=await r.json(); this.cbForm=JSON.parse(JSON.stringify(d.bill)); }
-      else { this.cbForm={site_id:(this.conSite||(this.sites[0]&&this.sites[0].id)||0),vendor_id:(this.vendorsList[0]&&this.vendorsList[0].id)||0,category:'labour',bill_no:'',bill_date:this.today(),period_start:'',period_end:'',tds_pct:1,remarks:'',status:'open',lines:[]}; }
+      if(b){ const r=await fetch('/projects/api/con-bills/'+b.id); const d=await r.json(); this.cbForm=JSON.parse(JSON.stringify(d.bill)); if(!this.cbForm.module) this.cbForm.module=this.cbModule; }
+      else { this.cbForm={site_id:(this.conSite||(this.sites[0]&&this.sites[0].id)||0),vendor_id:(this.vendorsList[0]&&this.vendorsList[0].id)||0,module:this.cbModule,category:'labour',bill_no:'',bill_date:this.today(),period_start:'',period_end:'',tds_pct:1,remarks:'',status:'open',lines:[]}; }
       this.cbDrawer=true;
     },
     addBillLine(){ this.cbForm.lines.push({desc:'',unit:'Nos',qty:null,rate:null}); },
@@ -2596,6 +2610,7 @@ function siteWorks(){
       } finally { this.prSaving=false; }
     },
     // ----- attendance-driven weekly wage run (Fri -> Thu) -----
+    setPwModule(mod){ if(this.pwModule===mod) return; this.pwModule=mod; this.loadPayWeek(); },
     async loadPayWeek(){
       const q='?module='+this.pwModule+'&week='+encodeURIComponent(this.pwPick||this.today());
       const r=await fetch('/projects/api/payweek'+q); if(!r.ok) return;
@@ -2743,8 +2758,9 @@ function siteWorks(){
         const r=await fetch('/projects/api/mac-bills/approve',{method:'POST',body:fd}); const d=await r.json().catch(()=>({}));
         if(!r.ok){ this.say(d.detail||'Failed','error'); return; } await this.loadMacBills(); this.say(d.emailed?('Approved '+d.count+' — emailed to '+d.accounts_email):'Approved, but email did not send','success'); }
       finally{ this.macBusy=false; } },
+    setOsModule(mod){ if(this.osModule===mod) return; this.osModule=mod; this.loadOutstanding(); },
     async loadOutstanding(){
-      const r=await fetch('/projects/api/con-bills?status=open'); if(!r.ok) return;
+      const r=await fetch('/projects/api/con-bills?status=open&module='+this.osModule); if(!r.ok) return;
       this.osList=(await r.json()).bills;
     },
     get osTotal(){ return this.osList.reduce((t,b)=>t+(Number(b.balance)||0),0); },
