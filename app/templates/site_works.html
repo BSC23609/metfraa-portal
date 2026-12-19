@@ -121,7 +121,9 @@
         <div class="sm:col-span-2"><label class="text-xs text-metfraa-gray-500 block mb-1">Site *</label>
           <select x-model.number="macUsageForm.site_id" class="w-full rounded-lg border-metfraa-gray-300 text-sm"><option value="0">Select site…</option><template x-for="s in sites" :key="s.id"><option :value="s.id" x-text="s.name"></option></template></select></div>
         <div><label class="text-xs text-metfraa-gray-500 block mb-1">Machine</label>
-          <select x-model.number="macUsageForm.machine_id" class="w-full rounded-lg border-metfraa-gray-300 text-sm"><option value="0">Select…</option><template x-for="m in machines" :key="m.id"><option :value="m.id" x-text="m.name + (m.vendor?(' — '+m.vendor):'')"></option></template></select></div>
+          <select x-model.number="macUsageForm.machine_id" @change="onMacMachinePick()" class="w-full rounded-lg border-metfraa-gray-300 text-sm"><option value="0">Select…</option><template x-for="m in machines" :key="m.id"><option :value="m.id" x-text="m.name"></option></template></select></div>
+        <div class="sm:col-span-2"><label class="text-xs text-metfraa-gray-500 block mb-1">Rental contractor</label>
+          <select x-model.number="macUsageForm.vendor_id" class="w-full rounded-lg border-metfraa-gray-300 text-sm"><option :value="0">Select contractor…</option><template x-for="v in macVendors" :key="v.id"><option :value="v.id" x-text="v.name"></option></template></select></div>
         <div><label class="text-xs text-metfraa-gray-500 block mb-1">Date</label><input type="date" x-model="macUsageForm.date" class="w-full rounded-lg border-metfraa-gray-300 text-sm"></div>
         <div><label class="text-xs text-metfraa-gray-500 block mb-1">Used</label><input type="number" step="any" min="0" x-model.number="macUsageForm.qty" class="w-full rounded-lg border-metfraa-gray-300 text-sm text-right"></div>
         <div><label class="text-xs text-metfraa-gray-500 block mb-1">Basis</label><select x-model="macUsageForm.basis" class="w-full rounded-lg border-metfraa-gray-300 text-sm"><option value="day">days</option><option value="hour">hours</option><option value="shift">shifts</option></select></div>
@@ -135,19 +137,20 @@
     <div class="overflow-x-auto bg-white rounded-xl border border-metfraa-gray-200">
       <table class="w-full text-xs">
         <thead class="bg-metfraa-gray-50 text-metfraa-gray-500"><tr class="text-left">
-          <th class="px-2 py-2 font-semibold">Date</th><th class="px-2 py-2 font-semibold">Site</th><th class="px-2 py-2 font-semibold">Machine</th><th class="px-2 py-2 font-semibold text-right">Used</th>
+          <th class="px-2 py-2 font-semibold">Date</th><th class="px-2 py-2 font-semibold">Site</th><th class="px-2 py-2 font-semibold">Machine</th><th class="px-2 py-2 font-semibold">Rental contractor</th><th class="px-2 py-2 font-semibold text-right">Used</th>
           <th class="px-2 py-2 font-semibold">Operator</th><th class="px-2 py-2 font-semibold">Remark</th><th class="px-2 py-2 font-semibold"></th></tr></thead>
         <tbody>
           <template x-for="u in macUsage" :key="u.id">
             <tr class="border-t border-metfraa-gray-100">
               <td class="px-2 py-1.5" x-text="u.date"></td><td class="px-2 py-1.5 text-metfraa-gray-600" x-text="u.site"></td><td class="px-2 py-1.5 font-semibold text-metfraa-ink" x-text="u.machine"></td>
+              <td class="px-2 py-1.5" :class="u.vendor?'text-metfraa-gray-600':'text-amber-600'" x-text="u.vendor||'not set'"></td>
               <td class="px-2 py-1.5 text-right" x-text="u.qty + ' ' + u.basis"></td>
               <td class="px-2 py-1.5 text-metfraa-gray-500" x-text="u.operator||'—'"></td>
               <td class="px-2 py-1.5 text-metfraa-gray-500" x-text="u.remark||'—'"></td>
               <td class="px-2 py-1.5 text-right whitespace-nowrap" x-show="canEdit"><button @click="editMacUsage(u)" class="text-metfraa-blue font-semibold mr-2">Edit</button><button @click="delMacUsage(u)" class="text-red-500">Del</button></td>
             </tr>
           </template>
-          <tr x-show="!macUsage.length"><td colspan="7" class="px-2 py-4 text-center text-metfraa-gray-400">No usage logged for this month.</td></tr>
+          <tr x-show="!macUsage.length"><td colspan="8" class="px-2 py-4 text-center text-metfraa-gray-400">No usage logged for this month.</td></tr>
         </tbody>
       </table>
     </div>
@@ -170,8 +173,8 @@
         <div class="sm:col-span-2"><label class="text-xs text-metfraa-gray-500 block mb-1">Site *</label>
           <select x-model.number="macBillForm.site_id" class="w-full rounded-lg border-metfraa-gray-300 text-sm"><option value="0">Select site…</option><template x-for="s in sites" :key="s.id"><option :value="s.id" x-text="s.name"></option></template></select></div>
         <div><label class="text-xs text-metfraa-gray-500 block mb-1">Machine</label>
-          <select x-model.number="macBillForm.machine_id" class="w-full rounded-lg border-metfraa-gray-300 text-sm"><option value="0">—</option><template x-for="m in machines" :key="m.id"><option :value="m.id" x-text="m.name"></option></template></select></div>
-        <div><label class="text-xs text-metfraa-gray-500 block mb-1">Vendor</label><input x-model="macBillForm.vendor" class="w-full rounded-lg border-metfraa-gray-300 text-sm"></div>
+          <select x-model.number="macBillForm.machine_id" @change="onMacBillMachine()" class="w-full rounded-lg border-metfraa-gray-300 text-sm"><option value="0">—</option><template x-for="m in machines" :key="m.id"><option :value="m.id" x-text="m.name"></option></template></select></div>
+        <div><label class="text-xs text-metfraa-gray-500 block mb-1">Rental contractor</label><input x-model="macBillForm.vendor" list="macVendorNames" class="w-full rounded-lg border-metfraa-gray-300 text-sm"><datalist id="macVendorNames"><template x-for="v in macVendors" :key="v.id"><option :value="v.name"></option></template></datalist></div>
         <div><label class="text-xs text-metfraa-gray-500 block mb-1">Bill no</label><input x-model="macBillForm.bill_no" class="w-full rounded-lg border-metfraa-gray-300 text-sm"></div>
         <div><label class="text-xs text-metfraa-gray-500 block mb-1">Bill date</label><input type="date" x-model="macBillForm.bill_date" class="w-full rounded-lg border-metfraa-gray-300 text-sm"></div>
         <div><label class="text-xs text-metfraa-gray-500 block mb-1">Amount</label><input type="number" step="any" min="0" x-model.number="macBillForm.amount" class="w-full rounded-lg border-metfraa-gray-300 text-sm text-right"></div>
@@ -226,18 +229,20 @@
       <div class="bg-white rounded-xl border border-metfraa-gray-200 p-4 mb-4 grid sm:grid-cols-4 gap-3">
         <div class="sm:col-span-2"><label class="text-xs text-metfraa-gray-500 block mb-1">Name</label><input x-model="machineForm.name" placeholder="JCB / Crane 20T / Hydra" class="w-full rounded-lg border-metfraa-gray-300 text-sm"></div>
         <div><label class="text-xs text-metfraa-gray-500 block mb-1">Type</label><input x-model="machineForm.mtype" class="w-full rounded-lg border-metfraa-gray-300 text-sm"></div>
-        <div><label class="text-xs text-metfraa-gray-500 block mb-1">Vendor</label><input x-model="machineForm.vendor" class="w-full rounded-lg border-metfraa-gray-300 text-sm"></div>
+        <div><label class="text-xs text-metfraa-gray-500 block mb-1">Rental contractor</label>
+          <select x-model.number="machineForm.vendor_id" class="w-full rounded-lg border-metfraa-gray-300 text-sm"><option :value="0">Select contractor…</option><template x-for="v in macVendors" :key="v.id"><option :value="v.id" x-text="v.name"></option></template></select>
+          <p class="text-[11px] text-metfraa-gray-400 mt-1">Default contractor this machine is hired from — auto-fills on the usage log.</p></div>
         <div class="sm:col-span-4 flex gap-2 justify-end"><button @click="machineForm=null" class="px-3 py-2 rounded-lg border border-metfraa-gray-300 text-sm">Cancel</button><button @click="saveMachine()" class="px-4 py-2 rounded-lg bg-metfraa-blue text-white text-sm font-bold">Save</button></div>
       </div>
     </template>
     <div class="overflow-x-auto bg-white rounded-xl border border-metfraa-gray-200">
       <table class="w-full text-xs">
-        <thead class="bg-metfraa-gray-50 text-metfraa-gray-500"><tr class="text-left"><th class="px-2 py-2 font-semibold">Name</th><th class="px-2 py-2 font-semibold">Type</th><th class="px-2 py-2 font-semibold">Vendor</th><th class="px-2 py-2 font-semibold"></th></tr></thead>
+        <thead class="bg-metfraa-gray-50 text-metfraa-gray-500"><tr class="text-left"><th class="px-2 py-2 font-semibold">Name</th><th class="px-2 py-2 font-semibold">Type</th><th class="px-2 py-2 font-semibold">Rental contractor</th><th class="px-2 py-2 font-semibold"></th></tr></thead>
         <tbody>
           <template x-for="m in machines" :key="m.id">
             <tr class="border-t border-metfraa-gray-100">
               <td class="px-2 py-1.5 font-semibold text-metfraa-ink" x-text="m.name"></td><td class="px-2 py-1.5 text-metfraa-gray-500" x-text="m.mtype||'—'"></td>
-              <td class="px-2 py-1.5 text-metfraa-gray-500" x-text="m.vendor||'—'"></td>
+              <td class="px-2 py-1.5 text-metfraa-gray-500" x-text="m.vendor_name||m.vendor||'—'"></td>
               <td class="px-2 py-1.5 text-right whitespace-nowrap" x-show="canEdit"><button @click="editMachine(m)" class="text-metfraa-blue font-semibold mr-2">Edit</button><button @click="delMachine(m)" class="text-red-500">Del</button></td>
             </tr>
           </template>
@@ -2219,7 +2224,7 @@ function siteWorks(){
     // ----- Misc Site Expenditures -----
     miscSite:0, miscMonth:'', miscList:[], miscForm:null, miscCanVerify:false, miscCanApprove:false, miscAccountsEmail:'', miscBusy:false,
     // ----- Hiring Machineries -----
-    machines:[], macSite:0, macMonth:'', macUsage:[], macUsageForm:null, macBills:[], macBillForm:null, macCanVerify:false, macCanApprove:false, macBusy:false,
+    machines:[], macVendors:[], macSite:0, macMonth:'', macUsage:[], macUsageForm:null, macBills:[], macBillForm:null, macCanVerify:false, macCanApprove:false, macBusy:false,
     osList:[],
     mpSite:0, mpVendor:0, mpMonth:'', mpRows:[], mpTotals:{days:0,mandays:0,hours:0}, mpForm:{},
     rgSite:0, rgCats:[], rgRows:[], rgAllVendors:[], rgAddVendor:0, rgSaving:false,
@@ -2671,17 +2676,18 @@ function siteWorks(){
         if(!r.ok){ this.say(d.detail||'Failed','error'); return; } await this.loadMisc(); this.say(d.emailed?('Approved '+d.count+' — emailed to '+d.accounts_email):'Approved, but email did not send','success'); }
       finally{ this.miscBusy=false; } },
     // ----- Hiring Machineries -----
-    async loadMachines(){ const r=await fetch('/projects/api/machines'); if(!r.ok) return; this.machines=(await r.json()).machines||[]; },
+    async loadMachines(){ const r=await fetch('/projects/api/machines'); if(!r.ok) return; const d=await r.json(); this.machines=d.machines||[]; this.macVendors=d.vendors||[]; },
     async seedMachines(){ this.macBusy=true; try{ const r=await fetch('/projects/api/machines/seed-defaults',{method:'POST'}); const d=await r.json().catch(()=>({})); if(!r.ok){ this.say(d.detail||'Failed','error'); return; } await this.loadMachines(); this.say('Added '+d.added+' machines'+(d.skipped?(' · '+d.skipped+' already there'):'')); } finally{ this.macBusy=false; } },
-    startMachine(){ this.machineForm={id:0,name:'',mtype:'',vendor:''}; },
-    editMachine(m){ this.machineForm={id:m.id,name:m.name,mtype:m.mtype,vendor:m.vendor}; },
+    startMachine(){ this.machineForm={id:0,name:'',mtype:'',vendor_id:0}; },
+    editMachine(m){ this.machineForm={id:m.id,name:m.name,mtype:m.mtype,vendor_id:m.vendor_id||0}; },
     async saveMachine(){ const f=this.machineForm; if(!f.name.trim()){ this.say('Enter a name','error'); return; }
       const r=await fetch('/projects/api/machines',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(f)});
       const d=await r.json().catch(()=>({})); if(!r.ok){ this.say(d.detail||'Failed','error'); return; } this.machineForm=null; await this.loadMachines(); this.say('Saved'); },
     async delMachine(m){ if(!confirm('Delete '+m.name+'? (kept inactive if it has records)')) return; const r=await fetch('/projects/api/machines/'+m.id,{method:'DELETE'}); if(r.ok){ await this.loadMachines(); } },
-    async loadMacUsage(){ const r=await fetch('/projects/api/mac-usage?site=&month='+(this.macMonth||'')); if(!r.ok) return; this.macUsage=(await r.json()).usage||[]; },
-    startMacUsage(){ this.macUsageForm={id:0,site_id:(this.macSite||0),machine_id:0,date:this.today(),qty:null,basis:'day',meter_start:null,meter_end:null,operator:'',remark:''}; },
-    editMacUsage(u){ this.macUsageForm={id:u.id,site_id:u.site_id,machine_id:u.machine_id,date:u.date,qty:u.qty,basis:u.basis,meter_start:u.meter_start,meter_end:u.meter_end,operator:u.operator,remark:u.remark}; },
+    async loadMacUsage(){ const r=await fetch('/projects/api/mac-usage?site=&month='+(this.macMonth||'')); if(!r.ok) return; const d=await r.json(); this.macUsage=d.usage||[]; if(d.machines) this.machines=d.machines; if(d.vendors) this.macVendors=d.vendors; },
+    startMacUsage(){ this.macUsageForm={id:0,site_id:(this.macSite||0),machine_id:0,vendor_id:0,date:this.today(),qty:null,basis:'day',meter_start:null,meter_end:null,operator:'',remark:''}; },
+    editMacUsage(u){ this.macUsageForm={id:u.id,site_id:u.site_id,machine_id:u.machine_id,vendor_id:u.vendor_id||0,date:u.date,qty:u.qty,basis:u.basis,meter_start:u.meter_start,meter_end:u.meter_end,operator:u.operator,remark:u.remark}; },
+    onMacMachinePick(){ const f=this.macUsageForm; if(!f) return; const m=this.machines.find(x=>x.id===f.machine_id); if(m){ if(m.vendor_id) f.vendor_id=m.vendor_id; if(m.basis) f.basis=m.basis; } },
     async saveMacUsage(){ const f=this.macUsageForm; if(!f.site_id){ this.say('Select a site','error'); return; } if(!f.machine_id){ this.say('Select a machine','error'); return; }
       const r=await fetch('/projects/api/mac-usage',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(f)});
       const d=await r.json().catch(()=>({})); if(!r.ok){ this.say(d.detail||'Failed','error'); return; } this.macUsageForm=null; await this.loadMacUsage(); this.say('Saved'); },
@@ -2693,6 +2699,7 @@ function siteWorks(){
       const r=await fetch('/projects/api/mac-bills?site='+this.macSite+'&month='+(this.macMonth||'')); if(!r.ok) return;
       const d=await r.json(); this.macBills=d.bills||[]; this.macCanVerify=d.can_verify; this.macCanApprove=d.can_approve; this.miscAccountsEmail=d.accounts_email||this.miscAccountsEmail; },
     startMacBill(){ this.macBillForm={id:0,site_id:(this.macSite||0),machine_id:0,vendor:'',bill_no:'',bill_date:this.today(),amount:null,remark:''}; },
+    onMacBillMachine(){ const f=this.macBillForm; if(!f) return; const m=this.machines.find(x=>x.id===f.machine_id); if(m && (m.vendor_name||m.vendor) && !f.vendor){ f.vendor=m.vendor_name||m.vendor; } },
     editMacBill(b){ this.macBillForm={id:b.id,site_id:b.site_id,machine_id:b.machine_id,vendor:b.vendor,bill_no:b.bill_no,bill_date:b.bill_date,amount:b.amount,remark:b.remark}; },
     async saveMacBill(){ const f=this.macBillForm; if(!f.site_id){ this.say('Select a site','error'); return; } if(!(Number(f.amount)>0)){ this.say('Enter the hire amount','error'); return; }
       const r=await fetch('/projects/api/mac-bills',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(f)});

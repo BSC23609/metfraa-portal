@@ -3552,11 +3552,17 @@ def api_machines(include_inactive: bool = False,
     q = db.query(PWMachine)
     if not include_inactive:
         q = q.filter(PWMachine.active == True)  # noqa: E712
-    out = [{"id": m.id, "name": m.name, "mtype": m.mtype or "", "vendor": m.vendor or "",
+    vnames = {v.id: v.name for v in db.query(PWVendor).all()}
+    out = [{"id": m.id, "name": m.name, "mtype": m.mtype or "",
+            "vendor": m.vendor or "", "vendor_id": m.vendor_id,
+            "vendor_name": vnames.get(m.vendor_id, "") if m.vendor_id else (m.vendor or ""),
             "day_rate": _r2(m.day_rate), "rate_basis": m.rate_basis or "day",
             "active": bool(m.active), "notes": m.notes or ""}
            for m in q.order_by(PWMachine.name).all()]
-    return {"machines": out, "can_edit": _can_edit(db, user)}
+    vendors = [{"id": v.id, "name": v.name, "vtype": v.vtype or "vendor"}
+               for v in db.query(PWVendor).filter(PWVendor.active == True)  # noqa: E712
+               .order_by(PWVendor.name).all()]
+    return {"machines": out, "vendors": vendors, "can_edit": _can_edit(db, user)}
 
 
 @router.post("/api/machines")
@@ -3576,6 +3582,7 @@ async def api_machine_save(request: Request,
     m.name = name
     m.mtype = (b.get("mtype") or "").strip()[:80]
     m.vendor = (b.get("vendor") or "").strip()[:160]
+    m.vendor_id = int(b["vendor_id"]) if b.get("vendor_id") else None
     m.day_rate = _num(b.get("day_rate"), 0)
     m.rate_basis = (b.get("rate_basis") or "day").strip()[:20]
     m.notes = (b.get("notes") or "").strip()[:300]
@@ -3611,15 +3618,25 @@ def api_mac_usage(site: int = 0, month: str = "",
     start, end = _month_bounds(month)
     if start:
         q = q.filter(PWMacUsage.udate >= start, PWMacUsage.udate < end)
-    machs = {m.id: m.name for m in db.query(PWMachine).all()}
+    machs = {m.id: m for m in db.query(PWMachine).all()}
     sites = {s.id: s.name for s in db.query(PWSite).all()}
+    vnames = {v.id: v.name for v in db.query(PWVendor).all()}
     rows = [{"id": u.id, "site_id": u.site_id, "site": sites.get(u.site_id, ""),
-             "machine_id": u.machine_id, "machine": machs.get(u.machine_id, ""),
+             "machine_id": u.machine_id,
+             "machine": (machs[u.machine_id].name if u.machine_id in machs else ""),
+             "vendor_id": u.vendor_id, "vendor": vnames.get(u.vendor_id, "") if u.vendor_id else "",
              "date": u.udate.isoformat() if u.udate else "", "qty": _r2(u.qty),
              "basis": u.basis or "day", "meter_start": u.meter_start, "meter_end": u.meter_end,
              "operator": u.operator or "", "remark": u.remark or "", "by": u.by_name or ""}
             for u in q.order_by(PWMacUsage.udate.desc(), PWMacUsage.id.desc()).all()]
-    return {"usage": rows, "can_edit": _can_edit(db, user)}
+    machines = [{"id": m.id, "name": m.name, "vendor_id": m.vendor_id, "basis": m.rate_basis or "day"}
+                for m in db.query(PWMachine).filter(PWMachine.active == True)  # noqa: E712
+                .order_by(PWMachine.name).all()]
+    vendors = [{"id": v.id, "name": v.name, "vtype": v.vtype or "vendor"}
+               for v in db.query(PWVendor).filter(PWVendor.active == True)  # noqa: E712
+               .order_by(PWVendor.name).all()]
+    return {"usage": rows, "machines": machines, "vendors": vendors,
+            "can_edit": _can_edit(db, user)}
 
 
 @router.post("/api/mac-usage")
@@ -3636,6 +3653,12 @@ async def api_mac_usage_save(request: Request,
     if not u:
         u = PWMacUsage(site_id=int(b["site_id"]), machine_id=int(b["machine_id"])); db.add(u)
     u.site_id = int(b["site_id"]); u.machine_id = int(b["machine_id"])
+    if b.get("vendor_id"):
+        u.vendor_id = int(b["vendor_id"])
+    else:
+        # fall back to the machine's rental contractor so the usage can still be billed
+        mach = db.query(PWMachine).filter(PWMachine.id == u.machine_id).first()
+        u.vendor_id = mach.vendor_id if (mach and mach.vendor_id) else None
     u.udate = _parse_date(b.get("date")) if b.get("date") else _date.today()
     u.qty = _num(b.get("qty"), 0)
     u.basis = (b.get("basis") or "day").strip()[:20]

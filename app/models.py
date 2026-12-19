@@ -2248,7 +2248,8 @@ class PWMachine(Base):
     id = Column(Integer, primary_key=True)
     name = Column(String(160), nullable=False)    # e.g. JCB, Crane 20T, Hydra
     mtype = Column(String(80))
-    vendor = Column(String(160))                  # whom it is hired from
+    vendor = Column(String(160))                  # legacy free-text (whom it is hired from)
+    vendor_id = Column(Integer, ForeignKey("pw_vendors.id"), index=True)  # rental contractor
     day_rate = Column(Float, default=0)           # informational
     rate_basis = Column(String(20), default="day")  # day | hour | shift
     active = Column(Boolean, default=True)
@@ -2262,6 +2263,7 @@ class PWMacUsage(Base):
     id = Column(Integer, primary_key=True)
     site_id = Column(Integer, ForeignKey("pw_sites.id"), index=True, nullable=False)
     machine_id = Column(Integer, ForeignKey("pw_machines.id"), index=True, nullable=False)
+    vendor_id = Column(Integer, ForeignKey("pw_vendors.id"), index=True)  # rental contractor
     udate = Column(Date, index=True, nullable=False)
     qty = Column(Float, default=0)             # days / hours / shifts used
     basis = Column(String(20), default="day")
