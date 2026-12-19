@@ -5,6 +5,17 @@
 <script>window.__WAGES_ONLY__ = {{ 'true' if wages_only else 'false' }}; window.__SHOW_PEB__ = {{ 'true' if show_peb else 'false' }};</script>
 <div class="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-8" x-data="siteWorks()" x-init="init()" x-cloak>
 
+  <!-- persistent top-left controls: Back + Admin (on every Project Management screen) -->
+  <div class="flex items-center gap-2 mb-5">
+    <button @click="goBack()" class="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-metfraa-gray-300 text-sm font-semibold text-metfraa-gray-600 hover:text-metfraa-ink hover:border-metfraa-gray-400">
+      <span>←</span> Back
+    </button>
+    <button x-show="canEdit && mode!=='admin'" @click="openModule('admin')" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-metfraa-blue/30 text-sm font-semibold text-metfraa-blue hover:bg-metfraa-blue/5">
+      <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/><path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
+      Admin
+    </button>
+  </div>
+
   <div class="mb-8">
     <div class="lbl mb-2">Metfraa Portal</div>
     <h1 class="display display-xl text-4xl text-metfraa-ink leading-none" x-text="wagesOnly ? 'Daily Wages' : 'Project Management'"></h1>
@@ -68,6 +79,15 @@
       </div>
       <div class="text-lg font-bold text-metfraa-ink group-hover:text-metfraa-blue">Misc Site Expenditures</div>
       <p class="text-sm text-metfraa-gray-500 mt-1.5 leading-relaxed">One-off site expenses logged per site, verified and approved to Accounts for payment.</p>
+      <div class="mt-3 inline-flex items-center gap-1 text-sm font-bold text-metfraa-blue">Open <span class="group-hover:translate-x-0.5 transition">&rarr;</span></div>
+    </button>
+    <!-- Admin (project-ops admin only) -->
+    <button x-show="canEdit" @click="openModule('admin')" class="group text-left bg-metfraa-ink/[0.03] rounded-2xl border border-dashed border-metfraa-gray-300 hover:border-metfraa-blue hover:shadow-lg transition p-6">
+      <div class="w-11 h-11 rounded-xl bg-metfraa-ink/10 text-metfraa-ink flex items-center justify-center mb-3">
+        <svg xmlns="http://www.w3.org/2000/svg" class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/><path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
+      </div>
+      <div class="text-lg font-bold text-metfraa-ink group-hover:text-metfraa-blue">Admin</div>
+      <p class="text-sm text-metfraa-gray-500 mt-1.5 leading-relaxed">Project-Ops admin only: add/edit/inactivate sites, contractors, rates, machines, materials and work categories.</p>
       <div class="mt-3 inline-flex items-center gap-1 text-sm font-bold text-metfraa-blue">Open <span class="group-hover:translate-x-0.5 transition">&rarr;</span></div>
     </button>
   </div>
@@ -1563,11 +1583,11 @@
             <template x-if="!(anSel && anSel.categories && anSel.categories.length)"><p class="text-xs text-metfraa-gray-400">No rates set for this contractor. Set them in the Rates tab.</p></template>
             <template x-for="cat in (anSel?anSel.categories:[])" :key="cat">
               <div class="flex items-center gap-2">
-                <div class="flex-1"><div class="text-sm font-semibold text-metfraa-ink" x-text="cat"></div><div class="text-xs text-metfraa-gray-400" x-text="'₹ '+fmt(anCatRate(cat))+' / day'"></div></div>
+                <div class="flex-1"><div class="text-sm font-semibold text-metfraa-ink" x-text="cat"></div><div class="text-xs text-metfraa-gray-400" x-text="fmt(anCatRate(cat))+' / day'"></div></div>
                 <button type="button" @click="anBump(cat,-1)" class="w-8 h-8 rounded-lg border border-metfraa-gray-300 text-metfraa-gray-600 font-bold">−</button>
                 <input type="number" min="0" step="1" :value="anCount(cat)" @input="anSetCount(cat,$event.target.value)" class="w-14 rounded-lg border-metfraa-gray-300 text-sm text-center">
                 <button type="button" @click="anBump(cat,1)" class="w-8 h-8 rounded-lg border border-metfraa-gray-300 text-metfraa-gray-600 font-bold">+</button>
-                <div class="w-24 text-right text-sm font-semibold text-metfraa-ink" x-text="'₹ '+fmt((Number(anCount(cat))||0)*anCatRate(cat))"></div>
+                <div class="w-24 text-right text-sm font-semibold text-metfraa-ink" x-text="fmt((Number(anCount(cat))||0)*anCatRate(cat))"></div>
               </div>
             </template>
           </div>
@@ -1576,7 +1596,7 @@
         <!-- lump/measured contractor: a measured quantity -->
         <template x-if="anVendor && anVendorMode==='lump'">
           <div class="flex items-center gap-2">
-            <div class="flex-1"><div class="text-sm font-semibold text-metfraa-ink" x-text="'Quantity ('+(anVendorUnit||'unit')+')'"></div><div class="text-xs text-metfraa-gray-400" x-text="'₹ '+fmt(anSel?anSel.lump_rate:0)+' / '+(anVendorUnit||'unit')"></div></div>
+            <div class="flex-1"><div class="text-sm font-semibold text-metfraa-ink" x-text="'Quantity ('+(anVendorUnit||'unit')+')'"></div><div class="text-xs text-metfraa-gray-400" x-text="fmt(anSel?anSel.lump_rate:0)+' / '+(anVendorUnit||'unit')"></div></div>
             <button type="button" @click="anForm.manpower=Math.max(0,(Number(anForm.manpower)||0)-1)" class="w-8 h-8 rounded-lg border border-metfraa-gray-300 text-metfraa-gray-600 font-bold">−</button>
             <input type="number" min="0" step="any" x-model.number="anForm.manpower" class="w-20 rounded-lg border-metfraa-gray-300 text-sm text-center">
             <button type="button" @click="anForm.manpower=(Number(anForm.manpower)||0)+1" class="w-8 h-8 rounded-lg border border-metfraa-gray-300 text-metfraa-gray-600 font-bold">+</button>
@@ -1587,7 +1607,7 @@
         <template x-if="anVendor">
           <div class="flex items-center justify-between rounded-lg bg-metfraa-blue/5 px-3 py-2">
             <span class="text-sm font-semibold text-metfraa-ink">Amount</span>
-            <span class="text-lg font-bold text-metfraa-blue" x-text="'₹ '+fmt(anContractorAmount)"></span>
+            <span class="text-lg font-bold text-metfraa-blue" x-text="fmt(anContractorAmount)"></span>
           </div>
         </template>
 
@@ -1617,7 +1637,7 @@
             <div class="p-3 flex items-start gap-3">
               <button @click="anViewId=row.id" class="shrink-0"><img x-show="row.has_photo" :src="'/projects/api/attn/'+row.id+'/photo'" class="w-14 h-14 rounded-lg object-cover border border-metfraa-gray-200" loading="lazy"><span x-show="!row.has_photo" class="w-14 h-14 rounded-lg bg-metfraa-gray-100 flex items-center justify-center text-metfraa-gray-400 text-xs">no photo</span></button>
               <div class="flex-1 min-w-0">
-                <div class="flex items-center justify-between"><span class="font-semibold text-metfraa-ink text-sm" x-text="row.adate"></span><span class="text-sm font-bold text-metfraa-blue" x-text="'₹ '+fmt(rowAmount(row))"></span></div>
+                <div class="flex items-center justify-between"><span class="font-semibold text-metfraa-ink text-sm" x-text="row.adate"></span><span class="text-sm font-bold text-metfraa-blue" x-text="fmt(rowAmount(row))"></span></div>
                 <div class="text-xs text-metfraa-gray-600" x-text="row.vendor||'—'"></div>
                 <div class="text-xs text-metfraa-gray-500" x-text="countsSummary(row)"></div>
                 <div class="text-xs text-metfraa-gray-400" x-text="((row.in_time||row.out_time)?((row.in_time||'?')+'–'+(row.out_time||'?')+' · '):'')+(row.total_hrs?(row.total_hrs+'h total · '):'')+(row.ot_hours?('OT '+row.ot_hours+'h · '):'')+'by '+(row.by||'—')"></div>
@@ -1946,7 +1966,7 @@
   <!-- ============ SETUP ============ -->
   <div x-show="tab === 'setup'" class="space-y-6 max-w-3xl">
     <!-- Reset contractors to the project sheet (Daily Wages, admin) -->
-    <div x-show="canEdit && mode==='wages'" class="bg-white rounded-xl border border-red-200 p-5">
+    <div x-show="canEdit && (mode==='wages' || mode==='admin')" class="bg-white rounded-xl border border-red-200 p-5">
       <div class="font-bold text-metfraa-ink mb-1">Reset contractors to the project sheet</div>
       <p class="text-xs text-metfraa-gray-500 mb-3">Removes <b>all current contractors</b> and the Daily-Wages contractor data (site rates, attendance, bills and payment runs) and adds the project-wise contractors afresh: <b>PATANJALI</b> (Kumaran, Govind Rao, Ravichandran), <b>AMNS</b> (Vijay, FRP), <b>KGISL</b> (SunFab, JaiShreeRam), with their rates. Civil data is untouched. This cannot be undone.</p>
       <div class="flex items-center gap-3">
@@ -2143,17 +2163,19 @@ function siteWorks(){
     view:'landing', mode:'mgmt',
     wagesOnly: (typeof window!=='undefined' && window.__WAGES_ONLY__===true),
     showPeb: (typeof window==='undefined' || window.__SHOW_PEB__!==false),
-    _defaultTab:{mgmt:'board', wages:'attn', material:'mat_moves', machinery:'mac_usage', misc:'misc_log'},
+    _defaultTab:{mgmt:'board', wages:'attn', material:'mat_moves', machinery:'mac_usage', misc:'misc_log', admin:'sites'},
     openModule(m){ this.view='module'; this.mode=m; const t=this._defaultTab[m]||'board'; if(this.tab===t){ this.onTab(t); } else { this.tab=t; } },
     backToLanding(){ this.view='landing'; this.tab=''; },
     backOut(){ if(this.wagesOnly){ window.location.href='/'; } else { this.backToLanding(); } },
-    get subLabel(){ return {mgmt:'Civil', wages:'Daily Wages', material:'Material Management', machinery:'Hiring Machineries', misc:'Misc Site Expenditures'}[this.mode] || 'Civil'; },
-    mgmtTabs:[{id:'board',label:'Site board'},{id:'mob',label:'Mobilisation'},{id:'daily',label:'Daily report'},{id:'cattn',label:'Attendance'},{id:'labreg',label:'Labour register'},{id:'meas',label:'Measurements'},{id:'jmr',label:'JMR'},{id:'bills',label:'RA Bills'},{id:'boq',label:'BOQ & Rates'},{id:'sites',label:'Sites'},{id:'setup',label:'Setup'}],
-    wageTabs:[{id:'attn',label:'Attendance'},{id:'payrun',label:'Weekly Payment'},{id:'bills',label:'Bills'},{id:'outstanding',label:'Outstanding'},{id:'vendors',label:'Contractors & Vendors'},{id:'rates',label:'Rates'},{id:'setup',label:'Setup'}],
-    materialTabs:[{id:'mat_moves',label:'Movements'},{id:'mat_stock',label:'Stock balance'},{id:'mat_master',label:'Materials'}],
-    machineryTabs:[{id:'mac_usage',label:'Daily usage'},{id:'mac_pay',label:'Hire payment'},{id:'mac_master',label:'Machines'}],
+    goBack(){ if(this.view==='module'){ this.backToLanding(); } else { window.location.href='/'; } },
+    get subLabel(){ return {mgmt:'Civil', wages:'Daily Wages', material:'Material Management', machinery:'Hiring Machineries', misc:'Misc Site Expenditures', admin:'Admin'}[this.mode] || 'Civil'; },
+    mgmtTabs:[{id:'board',label:'Site board'},{id:'mob',label:'Mobilisation'},{id:'daily',label:'Daily report'},{id:'cattn',label:'Attendance'},{id:'labreg',label:'Labour register'},{id:'meas',label:'Measurements'},{id:'jmr',label:'JMR'},{id:'bills',label:'RA Bills'},{id:'boq',label:'BOQ & Rates'}],
+    wageTabs:[{id:'attn',label:'Attendance'},{id:'payrun',label:'Weekly Payment'},{id:'bills',label:'Bills'},{id:'outstanding',label:'Outstanding'}],
+    materialTabs:[{id:'mat_moves',label:'Movements'},{id:'mat_stock',label:'Stock balance'}],
+    machineryTabs:[{id:'mac_usage',label:'Daily usage'},{id:'mac_pay',label:'Hire payment'}],
     miscTabs:[{id:'misc_log',label:'Expenses'},{id:'misc_pay',label:'Payment'}],
-    get tabs(){ return {wages:this.wageTabs, material:this.materialTabs, machinery:this.machineryTabs, misc:this.miscTabs}[this.mode] || this.mgmtTabs; },
+    adminTabs:[{id:'sites',label:'Sites'},{id:'vendors',label:'Contractors & Vendors'},{id:'rates',label:'Rates'},{id:'mat_master',label:'Materials'},{id:'mac_master',label:'Machines'},{id:'setup',label:'Setup & categories'}],
+    get tabs(){ return {wages:this.wageTabs, material:this.materialTabs, machinery:this.machineryTabs, misc:this.miscTabs, admin:this.adminTabs}[this.mode] || this.mgmtTabs; },
     setMode(m){ this.mode=m; this.tab = (m==='wages' ? 'payrun' : 'board'); },
     tab:'', sites:[], canEdit:false, showClosed:false,
     drawer:false, form:{},
