@@ -9,7 +9,7 @@
     <h1 class="display display-xl text-4xl text-metfraa-ink leading-none">Project Management — PEB</h1>
     <div class="flex items-center gap-3 mt-3">
       <span class="h-px w-10 bg-metfraa-blue"></span>
-      <p class="text-sm text-metfraa-gray-500">PEB site attendance &amp; work progress across project sites.</p>
+      <p class="text-sm text-metfraa-gray-500">PEB work progress across project sites. Contractor attendance has moved to Daily Wages.</p>
     </div>
   </div>
 
@@ -628,7 +628,7 @@
 <script>
 function projOps() {
   return {
-    tab: 'attendance', masterTab: 'sites',
+    tab: 'work', masterTab: 'sites',
     sites: [], types: [], contractors: [], parts: [], equipment: [],
     partFilterSite: null, rateRows: [],
     aSites: [], aContractors: [], aTypes: [], attRows: [], attSaved: false, attSaving: false,
@@ -645,10 +645,10 @@ function projOps() {
     showInactive: { sites: false },
     drawer: null, drawerTitle: '', form: {},
 
-    tabs: [{ id: 'attendance', label: 'Site Attendance' }, { id: 'work', label: 'Work Progress' }, { id: 'dashboard', label: 'Dashboard' }, { id: 'browse', label: 'Browse' }, { id: 'reports', label: 'Reports' }, { id: 'master', label: 'Master' }],
+    tabs: [{ id: 'work', label: 'Work Progress' }, { id: 'dashboard', label: 'Dashboard' }, { id: 'browse', label: 'Browse' }, { id: 'reports', label: 'Reports' }, { id: 'master', label: 'Master' }],
     day: new Date().toISOString().slice(0,10),
 
-    init() { this.loadAtt(); },
+    init() { this.loadWork(); },
     onTab() {
       if (this.tab === 'master') this.onMasterTab();
       if (this.tab === 'attendance') this.loadAtt();
