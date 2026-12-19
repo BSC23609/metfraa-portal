@@ -3283,7 +3283,9 @@ def _matmove_json(db, mv, mats, sites):
             "unit": info[1], "grade": info[2],
             "date": mv.mdate.isoformat() if mv.mdate else "", "type": mv.move_type,
             "qty": _r2(mv.qty), "ref": mv.ref or "", "party": mv.party or "",
-            "rate": _r2(mv.rate), "remark": mv.remark or "", "by": mv.by_name or ""}
+            "rate": _r2(mv.rate), "remark": mv.remark or "", "by": mv.by_name or "",
+            "has_photo": bool(mv.photo_path), "has_doc": bool(mv.doc_path),
+            "doc_name": mv.doc_name or ""}
 
 
 @router.get("/api/mat-moves")
@@ -3307,38 +3309,120 @@ def api_mat_moves(site: int = 0, month: str = "", mtype: str = "",
     return {"moves": rows, "can_edit": _can_edit(db, user)}
 
 
+_MAT_DOC_CT = {".pdf": "application/pdf", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
+               ".png": "image/png", ".webp": "image/webp", ".gif": "image/gif",
+               ".doc": "application/msword", ".xls": "application/vnd.ms-excel",
+               ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+               ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}
+
+
 @router.post("/api/mat-moves")
-async def api_mat_move_save(request: Request,
-                           user: Employee = Depends(get_current_user), db: Session = Depends(get_db)):
+async def api_mat_move_save(
+        site_id: int = Form(0), material_id: int = Form(0), type: str = Form("receipt"),
+        qty: float = Form(0), date: str = Form(""), ref: str = Form(""),
+        party: str = Form(""), rate: float = Form(0), remark: str = Form(""),
+        id: int = Form(0), remove_photo: int = Form(0), remove_doc: int = Form(0),
+        photo: UploadFile = File(None), doc: UploadFile = File(None),
+        user: Employee = Depends(get_current_user), db: Session = Depends(get_db)):
     _guard(db, user); _ensure()
     if not _can_edit(db, user):
         raise HTTPException(status_code=403, detail="Read-only access")
-    b = await request.json()
-    mid = int(b.get("id") or 0)
-    site_id = int(b.get("site_id") or 0)
-    material_id = int(b.get("material_id") or 0)
-    mtype = (b.get("type") or "receipt").strip()
+    mid = int(id or 0)
+    site_id = int(site_id or 0)
+    material_id = int(material_id or 0)
+    mtype = (type or "receipt").strip()
     if mtype not in _MAT_TYPES:
         raise HTTPException(status_code=400, detail="Invalid movement type")
     if not site_id or not material_id:
         raise HTTPException(status_code=400, detail="Site and material are required")
-    qty = _num(b.get("qty"), 0)
+    qty = _num(qty, 0)
     if qty <= 0:
         raise HTTPException(status_code=400, detail="Enter a quantity")
     mv = db.query(PWMatMove).filter(PWMatMove.id == mid).first() if mid else None
     if not mv:
         mv = PWMatMove(site_id=site_id, material_id=material_id); db.add(mv)
     mv.site_id = site_id; mv.material_id = material_id; mv.move_type = mtype
-    mv.mdate = _parse_date(b.get("date")) if b.get("date") else _date.today()
+    mv.mdate = _parse_date(date) if date else _date.today()
     mv.qty = qty
-    mv.ref = (b.get("ref") or "").strip()[:120]
-    mv.party = (b.get("party") or "").strip()[:160]
-    mv.rate = _num(b.get("rate"), 0)
-    mv.remark = (b.get("remark") or "").strip()[:300]
+    mv.ref = (ref or "").strip()[:120]
+    mv.party = (party or "").strip()[:160]
+    mv.rate = _num(rate, 0)
+    mv.remark = (remark or "").strip()[:300]
     mv.by_id = user.id
     mv.by_name = getattr(user, "name", None) or getattr(user, "email", "") or ""
+    db.flush()  # need mv.id for the upload path
+    site = db.query(PWSite).filter(PWSite.id == site_id).first()
+    sname = re.sub(r"[^A-Za-z0-9 _-]", "", (site.name if site else "site"))[:40]
+    base = f"Metfraa Portal/Material Register/{sname}"
+    # photo
+    pbytes = await photo.read() if photo is not None else b""
+    if pbytes:
+        if len(pbytes) > _ATTN_MAX:
+            raise HTTPException(status_code=400, detail="Photo too large (max 4 MB).")
+        path = f"{base}/{mv.id}_photo_{int(datetime.utcnow().timestamp())}.jpg"
+        try:
+            _onedrive.upload_to_path(pbytes, path, content_type="image/jpeg", timeout=9.0)
+            mv.photo_path = path
+        except Exception as e:
+            log.warning("[matmove] photo upload failed: %s", e)
+            raise HTTPException(status_code=502, detail="Could not save the photo — try again")
+    elif remove_photo:
+        mv.photo_path = None
+    # document
+    dbytes = await doc.read() if doc is not None else b""
+    if dbytes:
+        if len(dbytes) > _ATTN_MAX:
+            raise HTTPException(status_code=400, detail="Document too large (max 4 MB).")
+        orig = (doc.filename or "document")
+        ext = _os.path.splitext(orig)[1].lower()[:8] or ".pdf"
+        ct = _MAT_DOC_CT.get(ext, "application/octet-stream")
+        path = f"{base}/{mv.id}_doc_{int(datetime.utcnow().timestamp())}{ext}"
+        try:
+            _onedrive.upload_to_path(dbytes, path, content_type=ct, timeout=12.0)
+            mv.doc_path = path
+            mv.doc_name = re.sub(r"[^A-Za-z0-9 ._-]", "", orig)[:200]
+        except Exception as e:
+            log.warning("[matmove] doc upload failed: %s", e)
+            raise HTTPException(status_code=502, detail="Could not save the document — try again")
+    elif remove_doc:
+        mv.doc_path = None; mv.doc_name = None
     db.commit()
     return {"ok": True, "id": mv.id}
+
+
+@router.get("/api/mat-moves/{mv_id}/photo")
+def api_mat_move_photo(mv_id: int, user: Employee = Depends(get_current_user),
+                       db: Session = Depends(get_db)):
+    _guard(db, user); _ensure()
+    mv = db.query(PWMatMove).filter(PWMatMove.id == mv_id).first()
+    if not mv or not mv.photo_path:
+        raise HTTPException(status_code=404, detail="No photo")
+    try:
+        data = _onedrive.download_from_path(mv.photo_path)
+    except Exception:
+        data = None
+    if not data:
+        raise HTTPException(status_code=404, detail="Photo unavailable")
+    return Response(content=data, media_type="image/jpeg")
+
+
+@router.get("/api/mat-moves/{mv_id}/doc")
+def api_mat_move_doc(mv_id: int, user: Employee = Depends(get_current_user),
+                     db: Session = Depends(get_db)):
+    _guard(db, user); _ensure()
+    mv = db.query(PWMatMove).filter(PWMatMove.id == mv_id).first()
+    if not mv or not mv.doc_path:
+        raise HTTPException(status_code=404, detail="No document")
+    try:
+        data = _onedrive.download_from_path(mv.doc_path)
+    except Exception:
+        data = None
+    if not data:
+        raise HTTPException(status_code=404, detail="Document unavailable")
+    ext = _os.path.splitext(mv.doc_path)[1].lower()
+    ct = _MAT_DOC_CT.get(ext, "application/octet-stream")
+    headers = {"Content-Disposition": f'inline; filename="{mv.doc_name or ("document"+ext)}"'}
+    return Response(content=data, media_type=ct, headers=headers)
 
 
 @router.delete("/api/mat-moves/{mv_id}")

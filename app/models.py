@@ -2238,6 +2238,9 @@ class PWMatMove(Base):
     party = Column(String(160))        # supplier (receipt) or work-area / gang (issue/usage)
     rate = Column(Float, default=0)    # optional, for valuation
     remark = Column(String(300))
+    photo_path = Column(String(512))   # OneDrive path (receipt material photo)
+    doc_path = Column(String(512))     # OneDrive path (receipt DC / invoice document)
+    doc_name = Column(String(200))     # original document filename
     by_id = Column(Integer)
     by_name = Column(String(160))
     created_at = Column(DateTime, default=datetime.utcnow)

@@ -349,6 +349,20 @@
         <div><label class="text-xs text-metfraa-gray-500 block mb-1" x-text="matMoveForm.type==='receipt'?'Supplier':'Work area / gang'"></label><input x-model="matMoveForm.party" class="w-full rounded-lg border-metfraa-gray-300 text-sm"></div>
         <div><label class="text-xs text-metfraa-gray-500 block mb-1">Rate (optional)</label><input type="number" step="any" min="0" x-model.number="matMoveForm.rate" class="w-full rounded-lg border-metfraa-gray-300 text-sm text-right"></div>
         <div><label class="text-xs text-metfraa-gray-500 block mb-1">Remark</label><input x-model="matMoveForm.remark" class="w-full rounded-lg border-metfraa-gray-300 text-sm"></div>
+        <template x-if="matMoveForm.type==='receipt'">
+          <div class="sm:col-span-2">
+            <label class="text-xs text-metfraa-gray-500 block mb-1">Material photo</label>
+            <input type="file" accept="image/*" capture="environment" @change="matPickPhoto($event)" class="w-full text-xs text-metfraa-gray-600 file:mr-2 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:bg-metfraa-gray-100 file:text-metfraa-ink file:text-xs file:font-semibold">
+            <p x-show="matMoveForm.has_photo && !matMoveForm.photoFile" class="text-[11px] text-metfraa-gray-400 mt-1">A photo is already attached — choose a file only to replace it.</p>
+          </div>
+        </template>
+        <template x-if="matMoveForm.type==='receipt'">
+          <div class="sm:col-span-2">
+            <label class="text-xs text-metfraa-gray-500 block mb-1">Document (DC / invoice — PDF or image)</label>
+            <input type="file" accept=".pdf,image/*,.doc,.docx,.xls,.xlsx" @change="matPickDoc($event)" class="w-full text-xs text-metfraa-gray-600 file:mr-2 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:bg-metfraa-gray-100 file:text-metfraa-ink file:text-xs file:font-semibold">
+            <p x-show="matMoveForm.has_doc && !matMoveForm.docFile" class="text-[11px] text-metfraa-gray-400 mt-1">Attached: <span x-text="matMoveForm.doc_name||'document'"></span> — choose a file only to replace it.</p>
+          </div>
+        </template>
         <div class="sm:col-span-4 flex gap-2 justify-end"><button @click="matMoveForm=null" class="px-3 py-2 rounded-lg border border-metfraa-gray-300 text-sm">Cancel</button><button @click="saveMatMove()" class="px-4 py-2 rounded-lg bg-metfraa-blue text-white text-sm font-bold">Save</button></div>
       </div>
     </template>
@@ -358,7 +372,7 @@
         <thead class="bg-metfraa-gray-50 text-metfraa-gray-500"><tr class="text-left">
           <th class="px-2 py-2 font-semibold">Date</th><th class="px-2 py-2 font-semibold">Site</th><th class="px-2 py-2 font-semibold">Type</th><th class="px-2 py-2 font-semibold">Material</th>
           <th class="px-2 py-2 font-semibold text-right">Qty</th><th class="px-2 py-2 font-semibold">Ref</th><th class="px-2 py-2 font-semibold">Supplier / area</th>
-          <th class="px-2 py-2 font-semibold">Remark</th><th class="px-2 py-2 font-semibold"></th></tr></thead>
+          <th class="px-2 py-2 font-semibold">Remark</th><th class="px-2 py-2 font-semibold">Files</th><th class="px-2 py-2 font-semibold"></th></tr></thead>
         <tbody>
           <template x-for="mv in matMoves" :key="mv.id">
             <tr class="border-t border-metfraa-gray-100">
@@ -370,10 +384,15 @@
               <td class="px-2 py-1.5 text-metfraa-gray-500" x-text="mv.ref||'—'"></td>
               <td class="px-2 py-1.5 text-metfraa-gray-500" x-text="mv.party||'—'"></td>
               <td class="px-2 py-1.5 text-metfraa-gray-500" x-text="mv.remark||'—'"></td>
+              <td class="px-2 py-1.5 whitespace-nowrap">
+                <a x-show="mv.has_photo" :href="'/projects/api/mat-moves/'+mv.id+'/photo'" target="_blank" class="text-metfraa-blue font-semibold mr-2">Photo</a>
+                <a x-show="mv.has_doc" :href="'/projects/api/mat-moves/'+mv.id+'/doc'" target="_blank" class="text-metfraa-blue font-semibold">Doc</a>
+                <span x-show="!mv.has_photo && !mv.has_doc" class="text-metfraa-gray-300">—</span>
+              </td>
               <td class="px-2 py-1.5 text-right whitespace-nowrap" x-show="canEdit"><button @click="editMatMove(mv)" class="text-metfraa-blue font-semibold mr-2">Edit</button><button @click="delMatMove(mv)" class="text-red-500">Del</button></td>
             </tr>
           </template>
-          <tr x-show="!matMoves.length"><td colspan="9" class="px-2 py-4 text-center text-metfraa-gray-400">No movements for this month.</td></tr>
+          <tr x-show="!matMoves.length"><td colspan="10" class="px-2 py-4 text-center text-metfraa-gray-400">No movements for this month.</td></tr>
         </tbody>
       </table>
     </div>
@@ -2688,11 +2707,17 @@ function siteWorks(){
     async loadMatMoves(){
       const q='?site=&month='+(this.matMonth||'')+'&mtype='+(this.matType||'');
       const r=await fetch('/projects/api/mat-moves'+q); if(!r.ok) return; this.matMoves=(await r.json()).moves||[]; },
-    startMatMove(){ this.matMoveForm={id:0,site_id:(this.matSite||0),type:'receipt',material_id:0,date:this.today(),qty:null,ref:'',party:'',rate:null,remark:''}; },
-    editMatMove(mv){ this.matMoveForm={id:mv.id,site_id:mv.site_id,type:mv.type,material_id:mv.material_id,date:mv.date,qty:mv.qty,ref:mv.ref,party:mv.party,rate:mv.rate,remark:mv.remark}; },
+    startMatMove(){ this.matMoveForm={id:0,site_id:(this.matSite||0),type:'receipt',material_id:0,date:this.today(),qty:null,ref:'',party:'',rate:null,remark:'',has_photo:false,has_doc:false,doc_name:'',photoFile:null,docFile:null,remove_photo:0,remove_doc:0}; },
+    editMatMove(mv){ this.matMoveForm={id:mv.id,site_id:mv.site_id,type:mv.type,material_id:mv.material_id,date:mv.date,qty:mv.qty,ref:mv.ref,party:mv.party,rate:mv.rate,remark:mv.remark,has_photo:mv.has_photo,has_doc:mv.has_doc,doc_name:mv.doc_name||'',photoFile:null,docFile:null,remove_photo:0,remove_doc:0}; },
+    matPickPhoto(e){ this.matMoveForm.photoFile=e.target.files[0]||null; if(this.matMoveForm.photoFile) this.matMoveForm.remove_photo=0; },
+    matPickDoc(e){ this.matMoveForm.docFile=e.target.files[0]||null; if(this.matMoveForm.docFile) this.matMoveForm.remove_doc=0; },
     async saveMatMove(){
       const f=this.matMoveForm; if(!f.site_id){ this.say('Select a site','error'); return; } if(!f.material_id){ this.say('Select a material','error'); return; } if(!(Number(f.qty)>0)){ this.say('Enter a quantity','error'); return; }
-      const r=await fetch('/projects/api/mat-moves',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(f)});
+      const fd=new FormData();
+      ['id','site_id','type','material_id','date','ref','party','remark','remove_photo','remove_doc'].forEach(k=>fd.append(k,(f[k]==null?'':f[k])));
+      fd.append('qty',Number(f.qty)||0); fd.append('rate',Number(f.rate)||0);
+      if(f.type==='receipt'){ if(f.photoFile) fd.append('photo',f.photoFile); if(f.docFile) fd.append('doc',f.docFile); }
+      const r=await fetch('/projects/api/mat-moves',{method:'POST',body:fd});
       const d=await r.json().catch(()=>({})); if(!r.ok){ this.say(d.detail||'Failed','error'); return; }
       this.matMoveForm=null; await this.loadMatMoves(); this.say('Saved');
     },
