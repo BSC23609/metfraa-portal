@@ -3505,3 +3505,283 @@ def api_misc_approve(site: int = Form(...), month: str = Form(...),
             e.sent_at = now
     db.commit()
     return {"ok": True, "emailed": sent, "count": len(rows), "accounts_email": ACCOUNTS_EMAIL}
+
+
+# ==================================================================
+# Hiring Machineries  (master + daily usage log + manual hire bills)
+# ==================================================================
+
+@router.get("/api/machines")
+def api_machines(include_inactive: bool = False,
+                 user: Employee = Depends(get_current_user), db: Session = Depends(get_db)):
+    _guard(db, user); _ensure()
+    q = db.query(PWMachine)
+    if not include_inactive:
+        q = q.filter(PWMachine.active == True)  # noqa: E712
+    out = [{"id": m.id, "name": m.name, "mtype": m.mtype or "", "vendor": m.vendor or "",
+            "day_rate": _r2(m.day_rate), "rate_basis": m.rate_basis or "day",
+            "active": bool(m.active), "notes": m.notes or ""}
+           for m in q.order_by(PWMachine.name).all()]
+    return {"machines": out, "can_edit": _can_edit(db, user)}
+
+
+@router.post("/api/machines")
+async def api_machine_save(request: Request,
+                          user: Employee = Depends(get_current_user), db: Session = Depends(get_db)):
+    _guard(db, user); _ensure()
+    if not _can_edit(db, user):
+        raise HTTPException(status_code=403, detail="Read-only access")
+    b = await request.json()
+    mid = int(b.get("id") or 0)
+    name = (b.get("name") or "").strip()
+    if not name:
+        raise HTTPException(status_code=400, detail="Machine name is required")
+    m = db.query(PWMachine).filter(PWMachine.id == mid).first() if mid else None
+    if not m:
+        m = PWMachine(name=name); db.add(m)
+    m.name = name
+    m.mtype = (b.get("mtype") or "").strip()[:80]
+    m.vendor = (b.get("vendor") or "").strip()[:160]
+    m.day_rate = _num(b.get("day_rate"), 0)
+    m.rate_basis = (b.get("rate_basis") or "day").strip()[:20]
+    m.notes = (b.get("notes") or "").strip()[:300]
+    if "active" in b:
+        m.active = bool(b.get("active"))
+    db.commit()
+    return {"ok": True, "id": m.id}
+
+
+@router.delete("/api/machines/{mid}")
+def api_machine_delete(mid: int, user: Employee = Depends(get_current_user), db: Session = Depends(get_db)):
+    _guard(db, user); _ensure()
+    if not _can_edit(db, user):
+        raise HTTPException(status_code=403, detail="Read-only access")
+    m = db.query(PWMachine).filter(PWMachine.id == mid).first()
+    if m:
+        if db.query(PWMacUsage).filter(PWMacUsage.machine_id == mid).count() or \
+           db.query(PWMacBill).filter(PWMacBill.machine_id == mid).count():
+            m.active = False
+        else:
+            db.delete(m)
+        db.commit()
+    return {"ok": True}
+
+
+@router.get("/api/mac-usage")
+def api_mac_usage(site: int = 0, month: str = "",
+                  user: Employee = Depends(get_current_user), db: Session = Depends(get_db)):
+    _guard(db, user); _ensure()
+    q = db.query(PWMacUsage)
+    if site:
+        q = q.filter(PWMacUsage.site_id == site)
+    start, end = _month_bounds(month)
+    if start:
+        q = q.filter(PWMacUsage.udate >= start, PWMacUsage.udate < end)
+    machs = {m.id: m.name for m in db.query(PWMachine).all()}
+    sites = {s.id: s.name for s in db.query(PWSite).all()}
+    rows = [{"id": u.id, "site_id": u.site_id, "site": sites.get(u.site_id, ""),
+             "machine_id": u.machine_id, "machine": machs.get(u.machine_id, ""),
+             "date": u.udate.isoformat() if u.udate else "", "qty": _r2(u.qty),
+             "basis": u.basis or "day", "meter_start": u.meter_start, "meter_end": u.meter_end,
+             "operator": u.operator or "", "remark": u.remark or "", "by": u.by_name or ""}
+            for u in q.order_by(PWMacUsage.udate.desc(), PWMacUsage.id.desc()).all()]
+    return {"usage": rows, "can_edit": _can_edit(db, user)}
+
+
+@router.post("/api/mac-usage")
+async def api_mac_usage_save(request: Request,
+                            user: Employee = Depends(get_current_user), db: Session = Depends(get_db)):
+    _guard(db, user); _ensure()
+    if not _can_edit(db, user):
+        raise HTTPException(status_code=403, detail="Read-only access")
+    b = await request.json()
+    uid = int(b.get("id") or 0)
+    if not int(b.get("site_id") or 0) or not int(b.get("machine_id") or 0):
+        raise HTTPException(status_code=400, detail="Site and machine are required")
+    u = db.query(PWMacUsage).filter(PWMacUsage.id == uid).first() if uid else None
+    if not u:
+        u = PWMacUsage(site_id=int(b["site_id"]), machine_id=int(b["machine_id"])); db.add(u)
+    u.site_id = int(b["site_id"]); u.machine_id = int(b["machine_id"])
+    u.udate = _parse_date(b.get("date")) if b.get("date") else _date.today()
+    u.qty = _num(b.get("qty"), 0)
+    u.basis = (b.get("basis") or "day").strip()[:20]
+    u.meter_start = (None if b.get("meter_start") in (None, "") else _num(b.get("meter_start"), 0))
+    u.meter_end = (None if b.get("meter_end") in (None, "") else _num(b.get("meter_end"), 0))
+    u.operator = (b.get("operator") or "").strip()[:160]
+    u.remark = (b.get("remark") or "").strip()[:300]
+    u.by_id = user.id
+    u.by_name = getattr(user, "name", None) or getattr(user, "email", "") or ""
+    db.commit()
+    return {"ok": True, "id": u.id}
+
+
+@router.delete("/api/mac-usage/{uid}")
+def api_mac_usage_delete(uid: int, user: Employee = Depends(get_current_user), db: Session = Depends(get_db)):
+    _guard(db, user); _ensure()
+    if not _can_edit(db, user):
+        raise HTTPException(status_code=403, detail="Read-only access")
+    u = db.query(PWMacUsage).filter(PWMacUsage.id == uid).first()
+    if u:
+        db.delete(u); db.commit()
+    return {"ok": True}
+
+
+def _macbill_json(b, machs, sites):
+    return {"id": b.id, "site_id": b.site_id, "site": sites.get(b.site_id, ""),
+            "machine_id": b.machine_id, "machine": machs.get(b.machine_id, ""),
+            "vendor": b.vendor or "", "bill_no": b.bill_no or "",
+            "bill_date": b.bill_date.isoformat() if b.bill_date else "",
+            "amount": _r2(b.amount), "remark": b.remark or "", "status": b.status or "draft",
+            "verified_by": b.verified_by_name or "", "approved_by": b.approved_by_name or ""}
+
+
+@router.get("/api/mac-bills")
+def api_mac_bills(site: int = 0, month: str = "",
+                  user: Employee = Depends(get_current_user), db: Session = Depends(get_db)):
+    _guard_pay(db, user); _ensure()
+    q = db.query(PWMacBill)
+    if site:
+        q = q.filter(PWMacBill.site_id == site)
+    start, end = _month_bounds(month)
+    if start:
+        q = q.filter(PWMacBill.bill_date >= start, PWMacBill.bill_date < end)
+    machs = {m.id: m.name for m in db.query(PWMachine).all()}
+    sites = {s.id: s.name for s in db.query(PWSite).all()}
+    rows = [_macbill_json(b, machs, sites) for b in q.order_by(PWMacBill.bill_date.desc(), PWMacBill.id.desc()).all()]
+    cv, ca = _pay_access(db, user)
+    return {"bills": rows, "can_edit": _can_edit(db, user), "can_verify": cv,
+            "can_approve": ca, "accounts_email": ACCOUNTS_EMAIL}
+
+
+@router.post("/api/mac-bills")
+async def api_mac_bill_save(request: Request,
+                           user: Employee = Depends(get_current_user), db: Session = Depends(get_db)):
+    _guard_pay(db, user); _ensure()
+    if not _can_edit(db, user):
+        raise HTTPException(status_code=403, detail="Read-only access")
+    b = await request.json()
+    bid = int(b.get("id") or 0)
+    rec = db.query(PWMacBill).filter(PWMacBill.id == bid).first() if bid else None
+    if rec and (rec.status or "draft") != "draft":
+        raise HTTPException(status_code=400, detail="Only a draft bill can be edited")
+    if not int(b.get("site_id") or 0):
+        raise HTTPException(status_code=400, detail="Select a site")
+    if not (_num(b.get("amount"), 0) > 0):
+        raise HTTPException(status_code=400, detail="Enter the hire amount")
+    if not rec:
+        rec = PWMacBill(site_id=int(b["site_id"])); db.add(rec)
+    rec.site_id = int(b["site_id"])
+    rec.machine_id = int(b.get("machine_id") or 0) or None
+    rec.vendor = (b.get("vendor") or "").strip()[:160]
+    rec.bill_no = (b.get("bill_no") or "").strip()[:120]
+    rec.bill_date = _parse_date(b.get("bill_date")) if b.get("bill_date") else _date.today()
+    rec.amount = _num(b.get("amount"), 0)
+    rec.remark = (b.get("remark") or "").strip()[:400]
+    rec.by_id = user.id
+    rec.by_name = getattr(user, "name", None) or getattr(user, "email", "") or ""
+    db.commit()
+    return {"ok": True, "id": rec.id}
+
+
+@router.delete("/api/mac-bills/{bid}")
+def api_mac_bill_delete(bid: int, user: Employee = Depends(get_current_user), db: Session = Depends(get_db)):
+    _guard_pay(db, user); _ensure()
+    if not _can_edit(db, user):
+        raise HTTPException(status_code=403, detail="Read-only access")
+    rec = db.query(PWMacBill).filter(PWMacBill.id == bid).first()
+    if rec and (rec.status or "draft") != "draft":
+        raise HTTPException(status_code=400, detail="Only a draft bill can be deleted")
+    if rec:
+        db.delete(rec); db.commit()
+    return {"ok": True}
+
+
+@router.post("/api/mac-bills/{bid}/verify")
+def api_mac_bill_verify(bid: int, unset: bool = False,
+                        user: Employee = Depends(get_current_user), db: Session = Depends(get_db)):
+    _guard_pay(db, user); _ensure()
+    cv, _ = _pay_access(db, user)
+    if not cv:
+        raise HTTPException(status_code=403, detail="Verifier access required")
+    rec = db.query(PWMacBill).filter(PWMacBill.id == bid).first()
+    if not rec:
+        raise HTTPException(status_code=404, detail="Not found")
+    if unset:
+        if (rec.status or "") == "verified":
+            rec.status = "draft"; rec.verified_by_id = None; rec.verified_by_name = None; rec.verified_at = None
+    else:
+        if (rec.status or "draft") != "draft":
+            raise HTTPException(status_code=400, detail=f"Already {rec.status}")
+        rec.status = "verified"; rec.verified_by_id = user.id
+        rec.verified_by_name = getattr(user, "name", None) or getattr(user, "email", "") or ""
+        rec.verified_at = datetime.utcnow()
+    db.commit()
+    return {"ok": True}
+
+
+def _macbill_email_html(rows, site_name, month, machs):
+    body = []
+    tot = 0.0
+    for b in rows:
+        tot += _num(b.amount, 0)
+        body.append(
+            f"<tr><td style='padding:6px 10px;border:1px solid #ddd'>{b.bill_date.strftime('%d %b') if b.bill_date else ''}</td>"
+            f"<td style='padding:6px 10px;border:1px solid #ddd'>{machs.get(b.machine_id,'') or b.vendor or ''}</td>"
+            f"<td style='padding:6px 10px;border:1px solid #ddd'>{b.vendor or ''}</td>"
+            f"<td style='padding:6px 10px;border:1px solid #ddd'>{b.bill_no or ''}</td>"
+            f"<td style='padding:6px 10px;border:1px solid #ddd;text-align:right'>{_r2(b.amount):,.2f}</td></tr>")
+    rowsHtml = "".join(body) or "<tr><td colspan='5' style='padding:8px'>No items.</td></tr>"
+    return f"""
+    <div style="font-family:Arial,Helvetica,sans-serif;color:#222">
+      <h2 style="margin:0 0 4px">Machinery Hire — {site_name}</h2>
+      <p style="margin:0 0 12px;color:#555">{month} · approved for payment</p>
+      <table style="border-collapse:collapse;font-size:13px">
+        <thead><tr style="background:#f3f4f6">
+          <th style="padding:6px 10px;border:1px solid #ddd;text-align:left">Date</th>
+          <th style="padding:6px 10px;border:1px solid #ddd;text-align:left">Machine</th>
+          <th style="padding:6px 10px;border:1px solid #ddd;text-align:left">Vendor</th>
+          <th style="padding:6px 10px;border:1px solid #ddd;text-align:left">Bill no</th>
+          <th style="padding:6px 10px;border:1px solid #ddd;text-align:right">Amount (Rs)</th>
+        </tr></thead><tbody>{rowsHtml}</tbody>
+        <tfoot><tr style="background:#f9fafb;font-weight:bold">
+          <td colspan="4" style="padding:6px 10px;border:1px solid #ddd;text-align:right">Total</td>
+          <td style="padding:6px 10px;border:1px solid #ddd;text-align:right">{_r2(tot):,.2f}</td></tr></tfoot>
+      </table>
+      <p style="margin:14px 0 0;color:#888;font-size:12px">Sent automatically from the Metfraa Portal.</p>
+    </div>"""
+
+
+@router.post("/api/mac-bills/approve")
+def api_mac_bill_approve(site: int = Form(...), month: str = Form(...),
+                         user: Employee = Depends(get_current_user), db: Session = Depends(get_db)):
+    _guard_pay(db, user); _ensure()
+    _, ca = _pay_access(db, user)
+    if not ca:
+        raise HTTPException(status_code=403, detail="Approver access required")
+    start, end = _month_bounds(month)
+    if not start:
+        raise HTTPException(status_code=400, detail="Pick a month")
+    rows = (db.query(PWMacBill)
+            .filter(PWMacBill.site_id == site, PWMacBill.status == "verified",
+                    PWMacBill.bill_date >= start, PWMacBill.bill_date < end).all())
+    if not rows:
+        raise HTTPException(status_code=400, detail="Nothing verified to approve for this site and month")
+    machs = {m.id: m.name for m in db.query(PWMachine).all()}
+    site_name = (db.query(PWSite).filter(PWSite.id == site).first() or PWSite()).name or ""
+    sent = False
+    try:
+        sent = bool(_email.send_email(
+            ACCOUNTS_EMAIL,
+            f"Machinery Hire ({site_name}) {month} — Rs {_r2(sum(_num(b.amount,0) for b in rows)):,.2f}",
+            _macbill_email_html(rows, site_name, month, machs)))
+    except Exception as ex:
+        log.warning("[macbill] accounts email failed: %s", ex)
+    now = datetime.utcnow()
+    nm = getattr(user, "name", None) or getattr(user, "email", "") or ""
+    for b in rows:
+        b.status = "sent" if sent else "approved"
+        b.approved_by_id = user.id; b.approved_by_name = nm; b.approved_at = now
+        if sent:
+            b.sent_at = now
+    db.commit()
+    return {"ok": True, "emailed": sent, "count": len(rows), "accounts_email": ACCOUNTS_EMAIL}
