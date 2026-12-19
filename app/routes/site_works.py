@@ -3785,3 +3785,76 @@ def api_mac_bill_approve(site: int = Form(...), month: str = Form(...),
             b.sent_at = now
     db.commit()
     return {"ok": True, "emailed": sent, "count": len(rows), "accounts_email": ACCOUNTS_EMAIL}
+
+
+# ==================================================================
+# Daily Wages — reset contractors to the project sheet (fresh start)
+# ==================================================================
+
+# PATANJALI / AMNS / KGISL contractors and their rates, from the rate sheet.
+_PROJECT_SEED = {
+    "PATANJALI": [
+        {"name": "Kumaran",      "mode": "category", "rates": {"Fitter": 1200, "Mason": 1000}},
+        {"name": "Govind Rao",   "mode": "category", "rates": {"Mason": 1100, "Helper": 800}},
+        {"name": "Ravichandran", "mode": "category", "rates": {"Helper": 800, "Carpenter": 1000}},
+    ],
+    "AMNS": [
+        {"name": "Vijay", "mode": "category", "rates": {"Helper": 1100, "Welder": 1200}},
+        {"name": "FRP",   "mode": "lump", "lump_unit": "Sqm", "lump_rate": 1700},
+    ],
+    "KGISL": [
+        {"name": "SunFab",      "mode": "lump", "lump_unit": "Kg", "lump_rate": 8.4},
+        {"name": "JaiShreeRam", "mode": "category", "rates": {"Helper": 1500}},
+    ],
+}
+
+
+@router.post("/api/seed/projects-reset")
+def api_projects_reset(user: Employee = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Remove ALL current contractors and the Daily-Wages contractor data, then
+    add the project-wise contractors (PATANJALI / AMNS / KGISL) from the rate
+    sheet. Does NOT touch Civil data (sites, BOQ, RA bills, civil attendance)."""
+    _guard(db, user); _ensure()
+    if not (get_access(db, user).superadmin or _can_edit(db, user)):
+        raise HTTPException(status_code=403, detail="Project-Ops admin access required")
+
+    # --- wipe the contractor / daily-wages subsystem ---
+    wiped = {}
+    wiped["vendor_rates"] = db.query(PWVendorRate).delete(synchronize_session=False)
+    wiped["site_vendors"] = db.query(PWSiteVendor).delete(synchronize_session=False)
+    wiped["pay_approvals"] = db.query(PWPayApproval).delete(synchronize_session=False)
+    wiped["pay_lines"] = db.query(PWPayLine).delete(synchronize_session=False)
+    wiped["pay_weeks"] = db.query(PWPayWeek).delete(synchronize_session=False)
+    wiped["con_bills"] = db.query(PWConBill).delete(synchronize_session=False)
+    wiped["manpower"] = db.query(PWManpower).delete(synchronize_session=False)
+    # attendance: only the Daily Wages (peb) side; keep civil attendance
+    wiped["attn_peb"] = db.query(PWAttn).filter(PWAttn.module == "peb").delete(synchronize_session=False)
+    wiped["vendors"] = db.query(PWVendor).delete(synchronize_session=False)
+    db.flush()
+
+    # --- site name -> id (case-insensitive) ---
+    sites = {(s.name or "").strip().upper(): s.id for s in db.query(PWSite).all()}
+
+    added = {"vendors": 0, "assignments": 0, "rates": 0}
+    missing_sites = []
+    for site_name, contractors in _PROJECT_SEED.items():
+        sid = sites.get(site_name.upper())
+        if not sid:
+            missing_sites.append(site_name)
+            continue
+        for c in contractors:
+            v = PWVendor(name=c["name"], vtype="labour", tds_pct=1, active=True)
+            db.add(v); db.flush()
+            added["vendors"] += 1
+            mode = c.get("mode", "category")
+            sv = PWSiteVendor(site_id=sid, vendor_id=v.id, mode=mode, active=True)
+            if mode == "lump":
+                sv.lump_unit = c.get("lump_unit", "")
+                sv.lump_rate = _num(c.get("lump_rate"), 0)
+            db.add(sv)
+            added["assignments"] += 1
+            for cat, rate in (c.get("rates") or {}).items():
+                db.add(PWVendorRate(site_id=sid, vendor_id=v.id, category=cat, rate=_num(rate, 0)))
+                added["rates"] += 1
+    db.commit()
+    return {"ok": True, "wiped": wiped, "added": added, "missing_sites": missing_sites}

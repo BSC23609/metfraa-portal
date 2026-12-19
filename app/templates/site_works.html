@@ -1919,18 +1919,12 @@
 
   <!-- ============ SETUP ============ -->
   <div x-show="tab === 'setup'" class="space-y-6 max-w-3xl">
-    <!-- Modules (admin) -->
-    <div x-show="canEdit && mode!=='wages'" class="bg-white rounded-xl border border-metfraa-gray-200 p-5">
-      <div class="font-bold text-metfraa-ink mb-1">Modules</div>
-      <p class="text-xs text-metfraa-gray-500 mb-3">Show or hide module tiles on the Project Operations screen.</p>
-      <label class="flex items-center gap-2 text-sm text-metfraa-gray-700"><input type="checkbox" x-model="showPeb" @change="saveModules()" class="rounded border-metfraa-gray-300"> Show <b class="mx-1">Project Management — PEB</b> tile</label>
-    </div>
-    <!-- Dec 2026 seed -->
-    <div x-show="canEdit" class="bg-white rounded-xl border border-metfraa-gray-200 p-5">
-      <div class="font-bold text-metfraa-ink mb-1">Seed master data</div>
-      <p class="text-xs text-metfraa-gray-500 mb-3">Loads the <b>sites and contractors/vendors</b> from the site workbooks. No bills or payments — you enter all daily transactions yourself. Safe to run more than once; it skips anything already there.</p>
+    <!-- Reset contractors to the project sheet (Daily Wages, admin) -->
+    <div x-show="canEdit && mode==='wages'" class="bg-white rounded-xl border border-red-200 p-5">
+      <div class="font-bold text-metfraa-ink mb-1">Reset contractors to the project sheet</div>
+      <p class="text-xs text-metfraa-gray-500 mb-3">Removes <b>all current contractors</b> and the Daily-Wages contractor data (site rates, attendance, bills and payment runs) and adds the project-wise contractors afresh: <b>PATANJALI</b> (Kumaran, Govind Rao, Ravichandran), <b>AMNS</b> (Vijay, FRP), <b>KGISL</b> (SunFab, JaiShreeRam), with their rates. Civil data is untouched. This cannot be undone.</p>
       <div class="flex items-center gap-3">
-        <button @click="seedDec()" :disabled="seedBusy" class="px-4 py-2 rounded-lg bg-metfraa-blue text-white text-sm font-bold" x-text="seedBusy?'Seeding…':'Run seed'"></button>
+        <button @click="resetProjects()" :disabled="seedBusy" class="px-4 py-2 rounded-lg bg-red-600 text-white text-sm font-bold" x-text="seedBusy?'Resetting…':'Reset contractors'"></button>
         <span x-show="seedMsg" class="text-sm text-metfraa-gray-600" x-text="seedMsg"></span>
       </div>
     </div>
@@ -2370,6 +2364,18 @@ function siteWorks(){
         const d=await r.json();
         this.seedMsg=`Added ${d.sites_created} sites and ${d.vendors_created} contractors/vendors.`;
         this.say('Seed complete');
+      } finally { this.seedBusy=false; }
+    },
+    async resetProjects(){
+      if(!confirm('Remove ALL current contractors and the Daily-Wages contractor data (rates, attendance, bills, payment runs) and add the project-wise contractors (PATANJALI / AMNS / KGISL) fresh?\n\nCivil data is untouched. This cannot be undone.')) return;
+      if(!confirm('Are you sure? This permanently deletes the current contractors and their Daily-Wages data.')) return;
+      this.seedBusy=true; this.seedMsg='';
+      try{
+        const r=await fetch('/projects/api/seed/projects-reset',{method:'POST'});
+        if(!r.ok){ const d=await r.json().catch(()=>({})); this.say(d.detail||'Failed','error'); return; }
+        const d=await r.json();
+        this.seedMsg=`Added ${d.added.vendors} contractors across ${Object.keys(d.added).length?'':''}PATANJALI, AMNS, KGISL with ${d.added.rates} rates.`+(d.missing_sites&&d.missing_sites.length?(' Missing sites: '+d.missing_sites.join(', ')):'');
+        this.say('Contractors reset to the project sheet');
       } finally { this.seedBusy=false; }
     },
     rateFor(obj,key,sub){ obj[key]=obj[key]||{}; return obj[key][sub]!=null?obj[key][sub]:''; },
