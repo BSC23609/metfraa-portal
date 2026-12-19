@@ -1583,6 +1583,10 @@
 
   <!-- ============ ATTENDANCE (category-wise, Civil + PEB) ============ -->
   <div x-show="tab === 'attn' || tab === 'cattn'">
+    <div class="inline-flex p-1 bg-metfraa-gray-100 rounded-lg mb-4">
+      <button @click="setAttnModule('civil')" :class="anModule==='civil'?'bg-white shadow text-metfraa-ink':'text-metfraa-gray-500'" class="px-4 py-1.5 rounded-md text-sm font-semibold transition">Civil</button>
+      <button @click="setAttnModule('peb')" :class="anModule==='peb'?'bg-white shadow text-metfraa-ink':'text-metfraa-gray-500'" class="px-4 py-1.5 rounded-md text-sm font-semibold transition">PEB</button>
+    </div>
     <div class="flex flex-wrap items-center gap-3 mb-4">
       <select x-model.number="anSite" @change="loadAttnSetup(); loadAttn()" class="rounded-lg border-metfraa-gray-300 text-sm font-semibold">
         <option value="0">— Select a site —</option>
@@ -2791,6 +2795,11 @@ function siteWorks(){
       this.anModule=mod;
       if(!this.anMonth) this.anMonth=this.today().slice(0,7);
       if(!this.anForm.counts) this.anForm=this.newAnForm();
+      await this.loadAttnSetup(); await this.loadAttn();
+    },
+    async setAttnModule(mod){
+      if(this.anModule===mod) return;
+      this.anModule=mod; this.anEditing=false; this.anVendor=0; this.anForm=this.newAnForm();
       await this.loadAttnSetup(); await this.loadAttn();
     },
     async loadAttnSetup(){
