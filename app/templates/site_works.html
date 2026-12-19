@@ -1889,11 +1889,13 @@
     <template x-if="!vendorsList.length"><p class="text-sm text-metfraa-gray-500">No contractors or vendors yet. Add your labour contractors, machinery hirers and material suppliers here.</p></template>
     <div x-show="vendorsList.length" class="overflow-x-auto bg-white rounded-xl border border-metfraa-gray-200">
       <table class="w-full text-sm">
-        <thead class="bg-metfraa-gray-50 text-metfraa-gray-500"><tr class="text-left"><th class="px-3 py-2 font-semibold">Name</th><th class="px-3 py-2 font-semibold">Type</th><th class="px-3 py-2 font-semibold">ERP code</th><th class="px-3 py-2 font-semibold text-right">TDS %</th><th class="px-3 py-2 font-semibold">Phone</th><th class="px-3 py-2 font-semibold text-center">Active</th><th></th></tr></thead>
+        <thead class="bg-metfraa-gray-50 text-metfraa-gray-500"><tr class="text-left"><th class="px-3 py-2 font-semibold">Name</th><th class="px-3 py-2 font-semibold">Type</th><th class="px-3 py-2 font-semibold">Sites</th><th class="px-3 py-2 font-semibold">ERP code</th><th class="px-3 py-2 font-semibold text-right">TDS %</th><th class="px-3 py-2 font-semibold">Phone</th><th class="px-3 py-2 font-semibold text-center">Active</th><th></th></tr></thead>
         <tbody>
           <template x-for="v in vendorsList" :key="v.id">
             <tr class="border-t border-metfraa-gray-100" :class="v.active?'':'opacity-50'">
-              <td class="px-3 py-2 font-semibold text-metfraa-ink" x-text="v.name"></td><td class="px-3 py-2" x-text="vtypeLabel(v.vtype)"></td><td class="px-3 py-2 text-metfraa-gray-500" x-text="v.erp_no||'—'"></td>
+              <td class="px-3 py-2 font-semibold text-metfraa-ink" x-text="v.name"></td><td class="px-3 py-2" x-text="vtypeLabel(v.vtype)"></td>
+              <td class="px-3 py-2 text-metfraa-gray-600"><span x-show="!(v.site_ids&&v.site_ids.length)" class="text-metfraa-gray-400">—</span><span x-text="vendorSiteNames(v)"></span></td>
+              <td class="px-3 py-2 text-metfraa-gray-500" x-text="v.erp_no||'—'"></td>
               <td class="px-3 py-2 text-right" x-text="v.tds_pct"></td><td class="px-3 py-2 text-metfraa-gray-500" x-text="v.phone||'—'"></td><td class="px-3 py-2 text-center" x-text="v.active?'Yes':'No'"></td>
               <td class="px-3 py-2 text-right whitespace-nowrap"><template x-if="canEdit"><span><button @click="openVendor(v)" class="text-metfraa-blue font-semibold">Edit</button><button @click="delVendor(v)" class="text-red-600 font-semibold ml-3">Remove</button></span></template></td>
             </tr>
@@ -1918,6 +1920,23 @@
         <div><label class="text-xs text-metfraa-gray-500 block mb-1">Pay ref (UPI / last 4)</label><input x-model="vForm.pay_ref" class="w-full rounded-lg border-metfraa-gray-300 text-sm"></div>
       </div>
       <div><label class="text-xs text-metfraa-gray-500 block mb-1">Notes</label><input x-model="vForm.notes" class="w-full rounded-lg border-metfraa-gray-300 text-sm"></div>
+      <div>
+        <div class="flex items-center justify-between mb-1">
+          <label class="text-xs text-metfraa-gray-500">Sites this contractor works at</label>
+          <div class="flex gap-2 text-xs"><button type="button" @click="vSelectAllSites(true)" class="text-metfraa-blue font-semibold">All</button><button type="button" @click="vSelectAllSites(false)" class="text-metfraa-gray-400 font-semibold">None</button></div>
+        </div>
+        <div class="max-h-44 overflow-y-auto rounded-lg border border-metfraa-gray-200 divide-y divide-metfraa-gray-100">
+          <template x-if="!vSites.length"><p class="px-3 py-2 text-xs text-metfraa-gray-400">No sites yet. Add a site first.</p></template>
+          <template x-for="s in vSites" :key="s.id">
+            <label class="flex items-center gap-2 px-3 py-2 text-sm text-metfraa-gray-700 cursor-pointer hover:bg-metfraa-gray-50">
+              <input type="checkbox" :value="s.id" x-model.number="vForm.site_ids" class="rounded border-metfraa-gray-300">
+              <span class="flex-1" x-text="s.name"></span>
+              <span x-show="s.status==='closed'" class="text-[10px] uppercase tracking-wide text-metfraa-gray-400">closed</span>
+            </label>
+          </template>
+        </div>
+        <p class="text-xs text-metfraa-gray-400 mt-1">Set each site's work categories and rates under the Rates tab. Unticking a site here removes that site's rates for this contractor.</p>
+      </div>
       <label class="flex items-center gap-2 text-sm text-metfraa-gray-700" x-show="vForm.id"><input type="checkbox" x-model="vForm.active" class="rounded border-metfraa-gray-300"> Active</label>
       <p class="text-xs text-metfraa-gray-400">Do not store a full bank account number — a UPI id or last four digits is enough.</p>
       <button @click="saveVendor()" class="w-full py-2.5 rounded-lg bg-metfraa-blue text-white text-sm font-bold">Save</button>
@@ -2190,7 +2209,7 @@ function siteWorks(){
     payWeek:'', payRun:null, payruns:[],
     advList:[], advModal:false, advForm:{}, advOnlyOpen:true, advTypes:[['advance','Cash advance'],['mess','Mess / ration / stay'],['tools','Tools / damage'],['fine','Fine / penalty'],['other','Other']],
     // ----- contractor-bill payroll -----
-    vendorsList:[], vendorTypes:[['labour','Labour contractor'],['machinery','Machinery / hire'],['supplier','Material supplier'],['vendor','Other vendor']], vDrawer:false, vForm:{},
+    vendorsList:[], vendorTypes:[['labour','Labour contractor'],['machinery','Machinery / hire'],['supplier','Material supplier'],['vendor','Other vendor']], vDrawer:false, vForm:{}, vSites:[],
     billsList:[], conSite:0, cbDrawer:false, cbForm:{lines:[]}, cbSites:[], cbVendors:[], billUnits:['Nos','Days','Hours','Sqm','Sqft','RM','MT','Kg','Cum','LS'], cbView:null,
     prWeek:'', prRows:[], prTotals:{recommended:0,approved:0,balance:0}, prRuns:[], prSaving:false,
     // ----- attendance-driven weekly wage run (Fri -> Thu) -----
@@ -2468,9 +2487,11 @@ function siteWorks(){
     // ===== contractor-bill payroll =====
     async loadVendors(){
       const r=await fetch('/projects/api/vendors'); if(!r.ok) return;
-      const d=await r.json(); this.vendorsList=d.vendors; this.vendorTypes=d.types; this.canEdit=d.can_edit;
+      const d=await r.json(); this.vendorsList=d.vendors; this.vendorTypes=d.types; this.vSites=d.sites||[]; this.canEdit=d.can_edit;
     },
-    openVendor(v){ this.vForm = v ? {...v} : {name:'',vtype:'labour',erp_no:'',gstin:'',tds_pct:1,phone:'',pay_ref:'',active:true,notes:''}; this.vDrawer=true; },
+    vendorSiteNames(v){ if(!v.site_ids||!v.site_ids.length) return ''; const m=Object.fromEntries(this.vSites.map(s=>[s.id,s.name])); return v.site_ids.map(id=>m[id]||('#'+id)).join(', '); },
+    vSelectAllSites(on){ this.vForm.site_ids = on ? this.vSites.map(s=>s.id) : []; },
+    openVendor(v){ this.vForm = v ? {...v, site_ids:[...(v.site_ids||[])]} : {name:'',vtype:'labour',erp_no:'',gstin:'',tds_pct:1,phone:'',pay_ref:'',active:true,notes:'',site_ids:[]}; this.vDrawer=true; },
     async saveVendor(){
       if(!this.vForm.name||!this.vForm.name.trim()){ this.say('Name is required','error'); return; }
       const r=await fetch('/projects/api/vendors',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(this.vForm)});

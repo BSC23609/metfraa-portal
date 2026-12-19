@@ -1939,19 +1939,27 @@ VENDOR_TYPES = [["labour", "Labour contractor"], ["machinery", "Machinery / hire
 BILL_UNITS = ["Nos", "Days", "Hours", "Sqm", "Sqft", "RM", "MT", "Kg", "Cum", "LS"]
 
 
-def _vendor_json(v: PWVendor) -> dict:
+def _vendor_json(v: PWVendor, site_ids=None) -> dict:
     return {"id": v.id, "name": v.name or "", "vtype": v.vtype or "labour",
             "erp_no": v.erp_no or "", "gstin": v.gstin or "",
             "tds_pct": (v.tds_pct if v.tds_pct is not None else 1),
             "phone": v.phone or "", "pay_ref": v.pay_ref or "",
-            "active": bool(v.active), "notes": v.notes or ""}
+            "active": bool(v.active), "notes": v.notes or "",
+            "site_ids": sorted(site_ids) if site_ids else []}
 
 
 @router.get("/api/vendors")
 def api_vendors(user: Employee = Depends(get_current_user), db: Session = Depends(get_db)):
     _guard(db, user); _ensure()
     rows = db.query(PWVendor).order_by(PWVendor.active.desc(), PWVendor.name).all()
-    return {"vendors": [_vendor_json(v) for v in rows], "types": VENDOR_TYPES,
+    # map vendor -> set of assigned site_ids
+    sv_map: dict[int, set] = {}
+    for sv in db.query(PWSiteVendor).all():
+        sv_map.setdefault(sv.vendor_id, set()).add(sv.site_id)
+    sites = [{"id": s.id, "name": s.name, "client": s.client or "", "status": s.status or "open"}
+             for s in db.query(PWSite).order_by(PWSite.status, PWSite.name).all()]
+    return {"vendors": [_vendor_json(v, sv_map.get(v.id)) for v in rows],
+            "types": VENDOR_TYPES, "sites": sites,
             "can_edit": _can_edit(db, user)}
 
 
@@ -1980,6 +1988,22 @@ async def api_vendor_save(request: Request, user: Employee = Depends(get_current
     v.pay_ref = (b.get("pay_ref") or "").strip()
     v.active = bool(b.get("active", True))
     v.notes = (b.get("notes") or "").strip()
+    db.flush()  # ensure v.id for a new vendor
+    # reconcile site assignments if the caller sent a site_ids list
+    if "site_ids" in b and isinstance(b.get("site_ids"), list):
+        want = {int(x) for x in b["site_ids"] if x}
+        current = {sv.site_id: sv for sv in
+                   db.query(PWSiteVendor).filter(PWSiteVendor.vendor_id == v.id).all()}
+        # add new links (leave existing ones – they may carry Rates-screen settings)
+        for sid in want:
+            if sid not in current:
+                db.add(PWSiteVendor(site_id=sid, vendor_id=v.id, mode="category", active=True))
+        # remove de-selected links and their category rates
+        for sid, sv in current.items():
+            if sid not in want:
+                db.query(PWVendorRate).filter(PWVendorRate.site_id == sid,
+                                              PWVendorRate.vendor_id == v.id).delete()
+                db.delete(sv)
     db.commit()
     return {"ok": True, "id": v.id}
 
