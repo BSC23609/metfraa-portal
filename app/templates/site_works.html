@@ -1539,7 +1539,7 @@
       </select>
       <input type="month" x-model="anMonth" @change="loadAttn()" class="rounded-lg border-metfraa-gray-300 text-sm">
     </div>
-    <p class="text-xs text-metfraa-gray-500 mb-4">Filled daily by the site engineer. Enter the head count, in/out time and remark for each contractor and attach a site photo (required). Split by worker category is optional.</p>
+    <p class="text-xs text-metfraa-gray-500 mb-4">Filled daily by the site engineer. Pick the site and contractor, enter the number of workers per category (the amount is calculated from the rates), add a remark and attach a site photo (required).</p>
 
     <template x-if="!anSite"><p class="text-sm text-metfraa-gray-500">Select a site.</p></template>
 
@@ -1548,30 +1548,53 @@
       <div x-show="canEdit" class="bg-white rounded-xl border border-metfraa-gray-200 p-5 space-y-3 self-start">
         <div class="flex items-center justify-between"><div class="font-bold text-metfraa-ink" x-text="anEditing?'Edit attendance':'Record attendance'"></div><button x-show="anEditing" @click="startAttn()" class="text-xs text-metfraa-blue font-semibold">+ New</button></div>
         <div class="grid grid-cols-2 gap-2">
-          <div><label class="text-xs text-metfraa-gray-500 block mb-1">Contractor *</label><select x-model.number="anVendor" class="w-full rounded-lg border-metfraa-gray-300 text-sm"><option value="0">— select —</option><template x-for="c in anContractors" :key="c.id"><option :value="c.id" x-text="c.name + (c.mode==='lump'?' (lump)':'')"></option></template></select></div>
+          <div><label class="text-xs text-metfraa-gray-500 block mb-1">Contractor *</label><select x-model.number="anVendor" @change="if(!anEditing){ anForm.counts={}; anForm.manpower=null; }" class="w-full rounded-lg border-metfraa-gray-300 text-sm"><option value="0">— select —</option><template x-for="c in anContractors" :key="c.id"><option :value="c.id" x-text="c.name + (c.mode==='lump'?' ('+(c.unit||'lump')+')':'')"></option></template></select></div>
           <div><label class="text-xs text-metfraa-gray-500 block mb-1">Date *</label><input type="date" x-model="anForm.adate" class="w-full rounded-lg border-metfraa-gray-300 text-sm"></div>
         </div>
-        <div class="grid grid-cols-2 gap-2">
-          <div><label class="text-xs text-metfraa-gray-500 block mb-1">Manpower (head count) * <span x-show="anVendorUnit" class="text-metfraa-gray-400" x-text="'— billed per '+anVendorUnit"></span></label><input type="number" min="0" step="1" x-model.number="anForm.manpower" placeholder="0" class="w-full rounded-lg border-metfraa-gray-300 text-sm text-right"></div>
-          <div><label class="text-xs text-metfraa-gray-500 block mb-1">OT hours (total)</label><input type="number" step="0.5" min="0" x-model.number="anForm.ot_hours" class="w-full rounded-lg border-metfraa-gray-300 text-sm text-right"></div>
-        </div>
-        <div class="grid grid-cols-4 gap-2">
-          <div><label class="text-xs text-metfraa-gray-500 block mb-1">In</label><input x-model="anForm.in_time" placeholder="8:00" class="w-full rounded-lg border-metfraa-gray-300 text-sm"></div>
-          <div><label class="text-xs text-metfraa-gray-500 block mb-1">Out</label><input x-model="anForm.out_time" placeholder="18:00" class="w-full rounded-lg border-metfraa-gray-300 text-sm"></div>
-          <div><label class="text-xs text-metfraa-gray-500 block mb-1">Hrs/head</label><input type="number" step="0.5" x-model.number="anForm.hrs_per_head" class="w-full rounded-lg border-metfraa-gray-300 text-sm text-right"></div>
-          <div><label class="text-xs text-metfraa-gray-500 block mb-1">Total hrs</label><div class="px-2 py-2 rounded-lg bg-metfraa-gray-50 text-sm text-right font-semibold" x-text="anTotalHrs"></div></div>
-        </div>
-        <template x-if="anCats.length">
-          <div>
-            <button type="button" @click="anShowSplit=!anShowSplit" class="text-xs font-semibold text-metfraa-blue" x-text="(anShowSplit?'− ':'+ ')+'Split by worker category (optional)'"></button>
-            <div x-show="anShowSplit" class="grid grid-cols-2 sm:grid-cols-3 gap-2 mt-2">
-              <template x-for="c in anCats" :key="c">
-                <div class="flex items-center gap-1"><label class="text-xs text-metfraa-gray-600 flex-1 truncate" :title="c" x-text="c"></label><input type="number" min="0" step="1" :value="anCount(c)" @input="anSetCount(c,$event.target.value)" placeholder="0" class="w-14 rounded border-metfraa-gray-300 text-sm text-right"></div>
-              </template>
-            </div>
-            <p x-show="anShowSplit" class="text-xs text-metfraa-gray-400 mt-1">Leave blank for a plain head count. If you fill a split and leave head count 0, the split total is used.</p>
+        <!-- pick a contractor first -->
+        <template x-if="!anVendor"><p class="text-sm text-metfraa-gray-500">Select a contractor to enter the number of workers.</p></template>
+
+        <!-- category-mode contractor: one row per worker category with +/- and amount -->
+        <template x-if="anVendor && anVendorMode!=='lump'">
+          <div class="space-y-2">
+            <template x-if="!(anSel && anSel.categories && anSel.categories.length)"><p class="text-xs text-metfraa-gray-400">No rates set for this contractor. Set them in the Rates tab.</p></template>
+            <template x-for="cat in (anSel?anSel.categories:[])" :key="cat">
+              <div class="flex items-center gap-2">
+                <div class="flex-1"><div class="text-sm font-semibold text-metfraa-ink" x-text="cat"></div><div class="text-xs text-metfraa-gray-400" x-text="'₹ '+fmt(anCatRate(cat))+' / day'"></div></div>
+                <button type="button" @click="anBump(cat,-1)" class="w-8 h-8 rounded-lg border border-metfraa-gray-300 text-metfraa-gray-600 font-bold">−</button>
+                <input type="number" min="0" step="1" :value="anCount(cat)" @input="anSetCount(cat,$event.target.value)" class="w-14 rounded-lg border-metfraa-gray-300 text-sm text-center">
+                <button type="button" @click="anBump(cat,1)" class="w-8 h-8 rounded-lg border border-metfraa-gray-300 text-metfraa-gray-600 font-bold">+</button>
+                <div class="w-24 text-right text-sm font-semibold text-metfraa-ink" x-text="'₹ '+fmt((Number(anCount(cat))||0)*anCatRate(cat))"></div>
+              </div>
+            </template>
           </div>
         </template>
+
+        <!-- lump/measured contractor: a measured quantity -->
+        <template x-if="anVendor && anVendorMode==='lump'">
+          <div class="flex items-center gap-2">
+            <div class="flex-1"><div class="text-sm font-semibold text-metfraa-ink" x-text="'Quantity ('+(anVendorUnit||'unit')+')'"></div><div class="text-xs text-metfraa-gray-400" x-text="'₹ '+fmt(anSel?anSel.lump_rate:0)+' / '+(anVendorUnit||'unit')"></div></div>
+            <button type="button" @click="anForm.manpower=Math.max(0,(Number(anForm.manpower)||0)-1)" class="w-8 h-8 rounded-lg border border-metfraa-gray-300 text-metfraa-gray-600 font-bold">−</button>
+            <input type="number" min="0" step="any" x-model.number="anForm.manpower" class="w-20 rounded-lg border-metfraa-gray-300 text-sm text-center">
+            <button type="button" @click="anForm.manpower=(Number(anForm.manpower)||0)+1" class="w-8 h-8 rounded-lg border border-metfraa-gray-300 text-metfraa-gray-600 font-bold">+</button>
+          </div>
+        </template>
+
+        <!-- live amount -->
+        <template x-if="anVendor">
+          <div class="flex items-center justify-between rounded-lg bg-metfraa-blue/5 px-3 py-2">
+            <span class="text-sm font-semibold text-metfraa-ink">Amount</span>
+            <span class="text-lg font-bold text-metfraa-blue" x-text="'₹ '+fmt(anContractorAmount)"></span>
+          </div>
+        </template>
+
+        <!-- optional: OT and timings -->
+        <div x-show="anVendor" class="grid grid-cols-4 gap-2">
+          <div><label class="text-xs text-metfraa-gray-500 block mb-1">In</label><input x-model="anForm.in_time" placeholder="8:00" class="w-full rounded-lg border-metfraa-gray-300 text-sm"></div>
+          <div><label class="text-xs text-metfraa-gray-500 block mb-1">Out</label><input x-model="anForm.out_time" placeholder="18:00" class="w-full rounded-lg border-metfraa-gray-300 text-sm"></div>
+          <div><label class="text-xs text-metfraa-gray-500 block mb-1">OT hrs</label><input type="number" step="0.5" min="0" x-model.number="anForm.ot_hours" class="w-full rounded-lg border-metfraa-gray-300 text-sm text-right"></div>
+          <div><label class="text-xs text-metfraa-gray-500 block mb-1">Total workers</label><div class="px-2 py-2 rounded-lg bg-metfraa-gray-50 text-sm text-right font-semibold" x-text="anFormHead"></div></div>
+        </div>
         <div><label class="text-xs text-metfraa-gray-500 block mb-1">Remark / activities</label><textarea x-model="anForm.note" rows="3" placeholder="NMR activities, worker names, etc." class="w-full rounded-lg border-metfraa-gray-300 text-sm"></textarea></div>
         <div>
           <label class="text-xs text-metfraa-gray-500 block mb-1" x-text="anEditing?'Replace site photo (optional)':'Site photo *'"></label>
@@ -1591,7 +1614,7 @@
             <div class="p-3 flex items-start gap-3">
               <button @click="anViewId=row.id" class="shrink-0"><img x-show="row.has_photo" :src="'/projects/api/attn/'+row.id+'/photo'" class="w-14 h-14 rounded-lg object-cover border border-metfraa-gray-200" loading="lazy"><span x-show="!row.has_photo" class="w-14 h-14 rounded-lg bg-metfraa-gray-100 flex items-center justify-center text-metfraa-gray-400 text-xs">no photo</span></button>
               <div class="flex-1 min-w-0">
-                <div class="flex items-center justify-between"><span class="font-semibold text-metfraa-ink text-sm" x-text="row.adate"></span><span class="text-sm font-bold text-metfraa-ink" x-text="row.total"></span></div>
+                <div class="flex items-center justify-between"><span class="font-semibold text-metfraa-ink text-sm" x-text="row.adate"></span><span class="text-sm font-bold text-metfraa-blue" x-text="'₹ '+fmt(rowAmount(row))"></span></div>
                 <div class="text-xs text-metfraa-gray-600" x-text="row.vendor||'—'"></div>
                 <div class="text-xs text-metfraa-gray-500" x-text="countsSummary(row)"></div>
                 <div class="text-xs text-metfraa-gray-400" x-text="((row.in_time||row.out_time)?((row.in_time||'?')+'–'+(row.out_time||'?')+' · '):'')+(row.total_hrs?(row.total_hrs+'h total · '):'')+(row.ot_hours?('OT '+row.ot_hours+'h · '):'')+'by '+(row.by||'—')"></div>
@@ -2672,8 +2695,14 @@ function siteWorks(){
     // ===== category-wise attendance (Civil + PEB) =====
     anShowSplit:false,
     newAnForm(){ return {counts:{},manpower:null,ot_hours:null,in_time:'',out_time:'',hrs_per_head:8,note:'',adate:this.today()}; },
-    get anVendorMode(){ const c=this.anContractors.find(x=>x.id===this.anVendor); return c?c.mode:'category'; },
-    get anVendorUnit(){ const c=this.anContractors.find(x=>x.id===this.anVendor); return c?(c.unit||''):''; },
+    get anSel(){ return this.anContractors.find(x=>x.id===this.anVendor)||null; },
+    get anVendorMode(){ const c=this.anSel; return c?c.mode:'category'; },
+    get anVendorUnit(){ const c=this.anSel; return c?(c.unit||''):''; },
+    anCatRate(cat){ const c=this.anSel; return c&&c.rates?Number(c.rates[cat]||0):0; },
+    anBump(cat,delta){ const cur=Number(this.anForm.counts[cat])||0; this.anSetCount(cat, Math.max(0, cur+delta)); },
+    get anContractorAmount(){ const c=this.anSel; if(!c) return 0;
+      if(c.mode==='lump'){ return (Number(this.anForm.manpower)||0)*Number(c.lump_rate||0); }
+      let s=0; for(const cat of (c.categories||[])){ s+=(Number(this.anForm.counts[cat])||0)*this.anCatRate(cat); } return s; },
     get anFormHead(){ const mp=Number(this.anForm.manpower)||0; if(mp>0) return mp; let s=0; for(const k in (this.anForm.counts||{})) s+=Number(this.anForm.counts[k])||0; return s; },
     get anTotalHrs(){ return Math.round(this.anFormHead*(Number(this.anForm.hrs_per_head)||0)*100)/100; },
     async onEnterAttn(mod){
@@ -2722,15 +2751,16 @@ function siteWorks(){
     async submitAttn(){
       if(!this.anSite){ this.say('Select a site','error'); return; }
       if(!this.anVendor){ this.say('Select a contractor','error'); return; }
-      if(this.anFormTotal<=0){ this.say('Enter the head count (manpower)','error'); return; }
+      if(this.anFormTotal<=0){ this.say(this.anVendorMode==='lump'?'Enter the quantity':'Enter the number of workers','error'); return; }
       if(!this.anEditing && !this.anPhotoBlob){ this.say('A site photo is required','error'); return; }
       this.anSaving=true;
       try{
+        const isLump=this.anVendorMode==='lump';
         const fd=new FormData();
         fd.append('site_id',this.anSite); fd.append('module',this.anModule);
         fd.append('vendor_id',this.anVendor); fd.append('adate',this.anForm.adate||this.today());
-        fd.append('counts',JSON.stringify(this.anShowSplit?(this.anForm.counts||{}):{}));
-        fd.append('manpower',this.anForm.manpower||0);
+        fd.append('counts',JSON.stringify(isLump?{}:(this.anForm.counts||{})));
+        fd.append('manpower',isLump?(this.anForm.manpower||0):0);
         fd.append('in_time',this.anForm.in_time||''); fd.append('out_time',this.anForm.out_time||'');
         fd.append('hrs_per_head',this.anForm.hrs_per_head||8); fd.append('total_hrs',this.anTotalHrs||0);
         fd.append('ot_hours',this.anForm.ot_hours||0); fd.append('note',this.anForm.note||'');
@@ -2742,7 +2772,10 @@ function siteWorks(){
       } finally { this.anSaving=false; }
     },
     async delAttn(row){ if(!confirm('Delete attendance for '+row.adate+'?')) return; const r=await fetch('/projects/api/attn/'+row.id,{method:'DELETE'}); if(r.ok) await this.loadAttn(); },
-    countsSummary(row){ const c=row.counts||{}; const parts=Object.keys(c).filter(k=>c[k]).map(k=>k+' '+c[k]); if(row.manpower) parts.unshift('Head count '+row.manpower); return parts.join(' · ')||'—'; },
+    countsSummary(row){ const c=row.counts||{}; const parts=Object.keys(c).filter(k=>c[k]).map(k=>k+' '+c[k]); if(row.manpower) parts.unshift('Qty '+row.manpower); return parts.join(' · ')||'—'; },
+    rowAmount(row){ const c=this.anContractors.find(x=>x.id===row.vendor_id); if(!c) return 0;
+      if(c.mode==='lump'){ return (Number(row.manpower)||0)*Number(c.lump_rate||0); }
+      let s=0; const counts=row.counts||{}; for(const cat in counts){ s+=(Number(counts[cat])||0)*Number((c.rates||{})[cat]||0); } return s; },
     // attendance / manpower log (legacy, retained — not shown)
     newMpForm(){ return {mdate:this.today(),manpower:null,in_time:'9am',out_time:'6pm',hrs_per_head:8,remark:''}; },
     async loadManpower(){

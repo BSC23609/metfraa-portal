@@ -2567,19 +2567,29 @@ def api_attn_setup(site: int | None = None, module: str = "peb",
     _guard(db, user); _ensure()
     cats = _cfg_trades(db)
     modes = _site_contractor_modes(db, site) if site else {}
+    # per-contractor category rates for this site: {vendor_id: {category: rate}}
+    rate_map: dict = {}
+    if site:
+        for r in db.query(PWVendorRate).filter(PWVendorRate.site_id == site).all():
+            rate_map.setdefault(r.vendor_id, {})[r.category] = r.rate or 0
     vendors = db.query(PWVendor).filter(PWVendor.active == True).order_by(PWVendor.name).all()  # noqa: E712
     if module == "peb" and site and modes:
-        # PEB: prefer contractors actually assigned to the site (with rates)
+        # PEB: only contractors actually assigned to the site (with rates)
         vids = set(modes.keys())
-        contractors = [v for v in vendors if v.id in vids] or vendors
+        contractors = [v for v in vendors if v.id in vids]
     else:
         contractors = vendors
-    return {"categories": cats,
-            "contractors": [{"id": v.id, "name": v.name,
-                             "mode": (modes.get(v.id, {}).get("mode") or "category"),
-                             "unit": (modes.get(v.id, {}).get("unit") or "")}
-                            for v in contractors],
-            "can_edit": _can_edit(db, user)}
+    out = []
+    for v in contractors:
+        m = modes.get(v.id, {})
+        rates = rate_map.get(v.id, {})
+        out.append({"id": v.id, "name": v.name,
+                    "mode": (m.get("mode") or "category"),
+                    "unit": (m.get("unit") or ""),
+                    "lump_rate": (m.get("rate") or 0),
+                    "rates": rates,
+                    "categories": sorted(rates.keys())})
+    return {"categories": cats, "contractors": out, "can_edit": _can_edit(db, user)}
 
 
 def _attn_json(a: PWAttn, vendors=None) -> dict:
